@@ -1,0 +1,379 @@
+import React, { useState } from 'react';
+import {
+  Search,
+  Boxes,
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+  Package,
+  Layers,
+  Filter
+} from 'lucide-react';
+import { InventoryItem, StockStatusType } from '../types';
+import { initialInventory } from '../data/mockData';
+
+interface InventoryViewProps {
+  globalSearchQuery?: string;
+}
+
+export const InventoryView: React.FC<InventoryViewProps> = ({ globalSearchQuery = '' }) => {
+  const [items] = useState<InventoryItem[]>(() => {
+    // Ensure the stock rule is strictly evaluated:
+    // If stock is 0 -> Out of Stock
+    // If stock is below 10 -> Low Stock
+    // Otherwise -> In Stock
+    return initialInventory.map((item) => {
+      let computedStatus: StockStatusType = 'In Stock';
+      if (item.available === 0) {
+        computedStatus = 'Out of Stock';
+      } else if (item.available < 10) {
+        computedStatus = 'Low Stock';
+      } else {
+        computedStatus = 'In Stock';
+      }
+      return {
+        ...item,
+        status: computedStatus,
+      };
+    });
+  });
+
+  const [selectedStatus, setSelectedStatus] = useState<string>('All');
+  const [searchQuery, setSearchQuery] = useState<string>(globalSearchQuery);
+
+  // Compute summary card statistics
+  const totalProducts = items.length;
+  const inStockCount = items.filter((item) => item.status === 'In Stock').length;
+  const lowStockCount = items.filter((item) => item.status === 'Low Stock').length;
+  const outOfStockCount = items.filter((item) => item.status === 'Out of Stock').length;
+
+  // Filter items based on selectedStatus and searchQuery
+  const filteredItems = items.filter((item) => {
+    const matchesStatus =
+      selectedStatus === 'All' || item.status === selectedStatus;
+    const effectiveQuery = searchQuery.trim().toLowerCase();
+    const matchesSearch =
+      !effectiveQuery ||
+      item.sku.toLowerCase().includes(effectiveQuery) ||
+      item.product.toLowerCase().includes(effectiveQuery) ||
+      item.marketplace.toLowerCase().includes(effectiveQuery) ||
+      (item.category && item.category.toLowerCase().includes(effectiveQuery));
+
+    return matchesStatus && matchesSearch;
+  });
+
+  const getStatusBadge = (status: StockStatusType, available: number) => {
+    switch (status) {
+      case 'In Stock':
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
+            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+            In Stock
+          </span>
+        );
+      case 'Low Stock':
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full">
+            <AlertTriangle className="w-3 h-3 text-amber-600" />
+            Low Stock ({available})
+          </span>
+        );
+      case 'Out of Stock':
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-full">
+            <XCircle className="w-3 h-3 text-rose-600" />
+            Out of Stock
+          </span>
+        );
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-gray-900">
+            Inventory
+          </h1>
+          <p className="text-sm text-gray-500 mt-0.5">
+            Monitor real-time stock levels, available buffers, and reserved units across marketplaces.
+          </p>
+        </div>
+        <div className="text-xs text-gray-500 bg-white border border-gray-200 px-3 py-1.5 rounded-lg self-start sm:self-auto font-medium">
+          Showing {filteredItems.length} of {totalProducts} SKUs
+        </div>
+      </div>
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+        {/* Total Products */}
+        <button
+          type="button"
+          onClick={() => setSelectedStatus('All')}
+          className={`text-left bg-white border rounded-xl p-4 transition-all cursor-pointer ${
+            selectedStatus === 'All'
+              ? 'border-indigo-500 ring-2 ring-indigo-100 shadow-xs'
+              : 'border-gray-200 hover:border-gray-300'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">
+              Total Products
+            </span>
+            <div className="w-7 h-7 rounded-lg bg-gray-100 text-gray-700 flex items-center justify-center">
+              <Boxes className="w-3.5 h-3.5" />
+            </div>
+          </div>
+          <div className="mt-2.5">
+            <div className="text-2xl font-bold text-gray-900 tracking-tight">
+              {totalProducts}
+            </div>
+            <div className="text-[11px] text-gray-500 mt-0.5">Active catalog SKUs</div>
+          </div>
+        </button>
+
+        {/* In Stock */}
+        <button
+          type="button"
+          onClick={() => setSelectedStatus('In Stock')}
+          className={`text-left bg-white border rounded-xl p-4 transition-all cursor-pointer ${
+            selectedStatus === 'In Stock'
+              ? 'border-emerald-500 ring-2 ring-emerald-100 shadow-xs'
+              : 'border-gray-200 hover:border-gray-300'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">
+              In Stock
+            </span>
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center border border-emerald-100">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            </div>
+          </div>
+          <div className="mt-2.5">
+            <div className="text-2xl font-bold text-gray-900 tracking-tight">
+              {inStockCount}
+            </div>
+            <div className="text-[11px] text-emerald-600 font-medium mt-0.5">Healthy inventory</div>
+          </div>
+        </button>
+
+        {/* Low Stock */}
+        <button
+          type="button"
+          onClick={() => setSelectedStatus('Low Stock')}
+          className={`text-left bg-white border rounded-xl p-4 transition-all cursor-pointer ${
+            selectedStatus === 'Low Stock'
+              ? 'border-amber-500 ring-2 ring-amber-100 shadow-xs'
+              : 'border-gray-200 hover:border-gray-300'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">
+              Low Stock
+            </span>
+            <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center border border-amber-100">
+              <AlertTriangle className="w-3.5 h-3.5" />
+            </div>
+          </div>
+          <div className="mt-2.5">
+            <div className="text-2xl font-bold text-gray-900 tracking-tight">
+              {lowStockCount}
+            </div>
+            <div className="text-[11px] text-amber-600 font-medium mt-0.5">Below 10 units</div>
+          </div>
+        </button>
+
+        {/* Out of Stock */}
+        <button
+          type="button"
+          onClick={() => setSelectedStatus('Out of Stock')}
+          className={`text-left bg-white border rounded-xl p-4 transition-all cursor-pointer ${
+            selectedStatus === 'Out of Stock'
+              ? 'border-rose-500 ring-2 ring-rose-100 shadow-xs'
+              : 'border-gray-200 hover:border-gray-300'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">
+              Out of Stock
+            </span>
+            <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-700 flex items-center justify-center border border-rose-100">
+              <XCircle className="w-3.5 h-3.5" />
+            </div>
+          </div>
+          <div className="mt-2.5">
+            <div className="text-2xl font-bold text-gray-900 tracking-tight">
+              {outOfStockCount}
+            </div>
+            <div className="text-[11px] text-rose-600 font-medium mt-0.5">Stock replenishment needed</div>
+          </div>
+        </button>
+      </div>
+
+      {/* Search and Filters */}
+      <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-xs space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          {/* Simple Search Field */}
+          <div className="relative flex-1 max-w-md">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+              <Search className="w-4 h-4" />
+            </div>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by SKU, Product, or Marketplace..."
+              className="w-full pl-9 pr-4 py-1.5 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-lg text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-xs text-gray-400 hover:text-gray-600"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          {/* Reset Filters button */}
+          {(selectedStatus !== 'All' || searchQuery) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedStatus('All');
+                setSearchQuery('');
+              }}
+              className="text-xs text-indigo-600 hover:text-indigo-800 font-medium self-end md:self-auto cursor-pointer"
+            >
+              Reset filters
+            </button>
+          )}
+        </div>
+
+        {/* Status Filter Buttons */}
+        <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-gray-100 text-xs">
+          <span className="text-gray-500 font-medium mr-1 flex items-center gap-1">
+            <Filter className="w-3 h-3" />
+            Status:
+          </span>
+          {['All', 'In Stock', 'Low Stock', 'Out of Stock'].map((status) => (
+            <button
+              key={status}
+              type="button"
+              onClick={() => setSelectedStatus(status)}
+              className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                selectedStatus === status
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}
+            >
+              {status}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Inventory Table */}
+      <div className="bg-white border border-gray-200 rounded-xl shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-medium">
+                <th className="py-3 px-4">SKU</th>
+                <th className="py-3 px-4">Product</th>
+                <th className="py-3 px-3 text-right">Total Stock</th>
+                <th className="py-3 px-3 text-right">Available</th>
+                <th className="py-3 px-3 text-right">Reserved</th>
+                <th className="py-3 px-4">Marketplace</th>
+                <th className="py-3 px-4 text-center">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 text-gray-800">
+              {filteredItems.map((item) => (
+                <tr
+                  key={item.id}
+                  className="hover:bg-gray-50/70 transition-colors"
+                >
+                  {/* SKU */}
+                  <td className="py-3 px-4 font-mono font-medium text-gray-900">
+                    {item.sku}
+                  </td>
+
+                  {/* Product */}
+                  <td className="py-3 px-4 font-medium text-gray-900 max-w-xs truncate" title={item.product}>
+                    <div>{item.product}</div>
+                    {item.category && (
+                      <span className="text-[10px] text-gray-400 font-normal">
+                        {item.category}
+                      </span>
+                    )}
+                  </td>
+
+                  {/* Total Stock */}
+                  <td className="py-3 px-3 text-right font-medium text-gray-900">
+                    {item.totalStock}
+                  </td>
+
+                  {/* Available */}
+                  <td className="py-3 px-3 text-right font-semibold text-gray-900">
+                    <span
+                      className={
+                        item.available === 0
+                          ? 'text-rose-600 font-bold'
+                          : item.available < 10
+                          ? 'text-amber-600 font-semibold'
+                          : 'text-gray-900'
+                      }
+                    >
+                      {item.available}
+                    </span>
+                  </td>
+
+                  {/* Reserved */}
+                  <td className="py-3 px-3 text-right text-gray-500">
+                    {item.reserved}
+                  </td>
+
+                  {/* Marketplace */}
+                  <td className="py-3 px-4 text-gray-600">
+                    <span className="bg-gray-50 border border-gray-200 px-2 py-0.5 rounded text-[11px] font-medium text-gray-700">
+                      {item.marketplace}
+                    </span>
+                  </td>
+
+                  {/* Status */}
+                  <td className="py-3 px-4 text-center whitespace-nowrap">
+                    {getStatusBadge(item.status, item.available)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Empty State */}
+        {filteredItems.length === 0 && (
+          <div className="p-8 text-center text-gray-500">
+            <p className="text-sm font-medium text-gray-700">No inventory items found</p>
+            <p className="text-xs text-gray-500 mt-1">
+              Try adjusting your search query or status filter.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedStatus('All');
+                setSearchQuery('');
+              }}
+              className="mt-3 px-3 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 cursor-pointer"
+            >
+              Reset all filters
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

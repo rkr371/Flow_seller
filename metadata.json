@@ -1,0 +1,6 @@
+{
+  "name": "FlowSeller AI",
+  "description": "Unified e-commerce seller management platform for Amazon, Flipkart, Meesho, Shopify, and more.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
