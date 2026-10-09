@@ -1,0 +1,217 @@
+{
+  "entities": {
+    "user": {
+      "title": "User",
+      "description": "Seller user account and profile",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "name": { "type": "string" },
+        "storeName": { "type": "string" },
+        "tier": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["uid", "email"]
+    },
+    "seller_profile": {
+      "title": "SellerProfile",
+      "description": "Seller profile and business settings",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "storeName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "tier": { "type": "string" },
+        "currency": { "type": "string" },
+        "gstin": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["userId", "storeName"]
+    },
+    "product": {
+      "title": "Product",
+      "description": "Seller product catalog item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "sku": { "type": "string" },
+        "category": { "type": "string" },
+        "price": { "type": "number" },
+        "mrp": { "type": "number" },
+        "cost": { "type": "number" },
+        "stock": { "type": "number" },
+        "status": { "type": "string" },
+        "rating": { "type": "number" },
+        "channels": { "type": "array" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "name", "sku", "price"]
+    },
+    "inventory": {
+      "title": "Inventory",
+      "description": "Stock management and inventory level record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "sku": { "type": "string" },
+        "title": { "type": "string" },
+        "stock": { "type": "number" },
+        "reserved": { "type": "number" },
+        "incoming": { "type": "number" },
+        "status": { "type": "string" },
+        "warehouse": { "type": "string" },
+        "reorderLevel": { "type": "number" },
+        "costPrice": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "category": { "type": "string" },
+        "daysRemaining": { "type": "number" },
+        "lastUpdated": { "type": "string" }
+      },
+      "required": ["id", "userId", "sku", "stock"]
+    },
+    "order": {
+      "title": "Order",
+      "description": "Multi-channel e-commerce customer order",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "channel": { "type": "string" },
+        "customer": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "status": { "type": "string" },
+        "itemsCount": { "type": "number" },
+        "total": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "shippingAddress": { "type": "string" },
+        "trackingNumber": { "type": "string" },
+        "date": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "channel", "total", "status"]
+    },
+    "order_item": {
+      "title": "OrderItem",
+      "description": "Line item inside a seller order",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderId": { "type": "string" },
+        "userId": { "type": "string" },
+        "sku": { "type": "string" },
+        "name": { "type": "string" },
+        "quantity": { "type": "number" },
+        "price": { "type": "number" },
+        "total": { "type": "number" }
+      },
+      "required": ["id", "orderId", "sku", "quantity", "price"]
+    },
+    "marketplace_connection": {
+      "title": "MarketplaceConnection",
+      "description": "Third-party marketplace integration state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "channel": { "type": "string" },
+        "sellerId": { "type": "string" },
+        "status": { "type": "string" },
+        "activeListings": { "type": "number" },
+        "lastSyncTime": { "type": "string" }
+      },
+      "required": ["id", "userId", "channel", "status"]
+    },
+    "sales_record": {
+      "title": "SalesRecord",
+      "description": "Aggregated daily or weekly sales metrics",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "channel": { "type": "string" },
+        "revenue": { "type": "number" },
+        "units": { "type": "number" },
+        "date": { "type": "string" }
+      },
+      "required": ["id", "userId", "revenue", "units", "date"]
+    },
+    "business_expense": {
+      "title": "BusinessExpense",
+      "description": "Seller business overhead and shipping expense",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "description": { "type": "string" },
+        "date": { "type": "string" }
+      },
+      "required": ["id", "userId", "amount", "category"]
+    },
+    "notification": {
+      "title": "Notification",
+      "description": "System alerts and inventory notifications",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string" },
+        "severity": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "title", "severity"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "user",
+      "description": "User profile"
+    },
+    "/users/{userId}/seller_profiles/{profileId}": {
+      "schema": "seller_profile",
+      "description": "Seller profile details"
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": "product",
+      "description": "Seller catalog products"
+    },
+    "/users/{userId}/inventory/{inventoryId}": {
+      "schema": "inventory",
+      "description": "Seller stock items"
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": "order",
+      "description": "Seller orders"
+    },
+    "/users/{userId}/orders/{orderId}/items/{itemId}": {
+      "schema": "order_item",
+      "description": "Line items for an order"
+    },
+    "/users/{userId}/marketplace_connections/{connectionId}": {
+      "schema": "marketplace_connection",
+      "description": "Connected marketplaces"
+    },
+    "/users/{userId}/sales_records/{saleId}": {
+      "schema": "sales_record",
+      "description": "Historical sales records"
+    },
+    "/users/{userId}/business_expenses/{expenseId}": {
+      "schema": "business_expense",
+      "description": "Seller business expenses"
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": "notification",
+      "description": "Seller notifications"
+    }
+  }
+}

@@ -5,6 +5,7 @@ import {
   Boxes,
   Package,
   Layers,
+  Store,
   BarChart3,
   TrendingUp,
   Truck,
@@ -50,6 +51,11 @@ const tabDescriptions: Record<
     title: 'Marketplace Listings',
     desc: 'Publish and optimize listings across all channels from a single catalog.',
     icon: Layers,
+  },
+  Marketplaces: {
+    title: 'Marketplaces Integration',
+    desc: 'Official Amazon SP-API and multi-channel store connections.',
+    icon: Store,
   },
   Analytics: {
     title: 'Sales & Market Analytics',

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Search,
   Plus,
@@ -20,17 +20,24 @@ import { initialListings } from '../data/mockData';
 interface ListingsViewProps {
   globalSearchQuery?: string;
   onNavigateToProducts?: () => void;
+  onSearchChange?: (query: string) => void;
 }
 
 export const ListingsView: React.FC<ListingsViewProps> = ({
   globalSearchQuery = '',
   onNavigateToProducts,
+  onSearchChange,
 }) => {
   const [listings, setListings] = useState<ListingItem[]>(initialListings);
   const [searchQuery, setSearchQuery] = useState<string>(globalSearchQuery);
   const [channelFilter, setChannelFilter] = useState<string>('All');
   const [selectedListing, setSelectedListing] = useState<ListingItem | null>(null);
   const [isCreateListingModalOpen, setIsCreateListingModalOpen] = useState<boolean>(false);
+
+  // Sync search state when Header query changes
+  useEffect(() => {
+    setSearchQuery(globalSearchQuery);
+  }, [globalSearchQuery]);
 
   // Form state for Create Listing modal (Simulated)
   const [newListingForm, setNewListingForm] = useState({
@@ -273,22 +280,28 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
       <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-xs space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Search field */}
-          <div className="relative flex-1 max-w-md">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-              <Search className="w-4 h-4" />
+          <div className="relative flex-1 max-w-lg lg:max-w-xl">
+            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
+              <Search className="w-4.5 h-4.5" />
             </div>
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                onSearchChange?.(e.target.value);
+              }}
               placeholder="Search listings by product, SKU, or category..."
-              className="w-full pl-9 pr-4 py-1.5 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-lg text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
+              className="w-full pl-10 pr-10 py-2 sm:py-2.5 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-xs text-gray-400 hover:text-gray-600 cursor-pointer"
+                onClick={() => {
+                  setSearchQuery('');
+                  onSearchChange?.('');
+                }}
+                className="absolute inset-y-0 right-0 pr-3 flex items-center text-xs font-medium text-gray-400 hover:text-gray-600 cursor-pointer"
               >
                 Clear
               </button>
@@ -302,6 +315,7 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
               onClick={() => {
                 setChannelFilter('All');
                 setSearchQuery('');
+                onSearchChange?.('');
               }}
               className="text-xs text-indigo-600 hover:text-indigo-800 font-medium self-end md:self-auto cursor-pointer"
             >
@@ -330,18 +344,43 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
         </div>
       </div>
 
+      {/* Active Search Banner */}
+      {searchQuery && (
+        <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl px-4 py-3 flex items-center justify-between text-sm text-indigo-950 flex-wrap gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-medium text-gray-700">Search results for:</span>
+            <span className="font-bold text-indigo-700 bg-white px-2.5 py-0.5 rounded-md border border-indigo-200 shadow-2xs">
+              &ldquo;{searchQuery}&rdquo;
+            </span>
+            <span className="text-xs font-semibold text-indigo-600 bg-indigo-100/60 px-2 py-0.5 rounded-full">
+              {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'} found
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery('');
+              onSearchChange?.('');
+            }}
+            className="text-xs font-semibold text-indigo-700 hover:text-indigo-900 bg-white px-3 py-1 rounded-lg border border-indigo-200 hover:bg-indigo-50 cursor-pointer transition-colors shadow-2xs"
+          >
+            Clear Search
+          </button>
+        </div>
+      )}
+
       {/* Listings Table */}
       <div className="bg-white border border-gray-200 rounded-xl shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-left text-sm">
             <thead>
-              <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-medium">
-                <th className="py-3 px-4">Product</th>
-                <th className="py-3 px-3 text-center">Amazon</th>
-                <th className="py-3 px-3 text-center">Flipkart</th>
-                <th className="py-3 px-3 text-center">Meesho</th>
-                <th className="py-3 px-3 text-center">Shopify</th>
-                <th className="py-3 px-4 text-center">Listing Status</th>
+              <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-semibold text-xs uppercase tracking-wider">
+                <th className="py-3.5 px-4">Product</th>
+                <th className="py-3.5 px-3 text-center">Amazon</th>
+                <th className="py-3.5 px-3 text-center">Flipkart</th>
+                <th className="py-3.5 px-3 text-center">Meesho</th>
+                <th className="py-3.5 px-3 text-center">Shopify</th>
+                <th className="py-3.5 px-4 text-center">Listing Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 text-gray-800">
@@ -352,41 +391,41 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
                   className="hover:bg-indigo-50/40 transition-colors cursor-pointer group"
                 >
                   {/* Product */}
-                  <td className="py-3 px-4">
-                    <div className="font-semibold text-gray-900 group-hover:text-indigo-600 max-w-xs truncate" title={listing.productName}>
+                  <td className="py-3.5 px-4">
+                    <div className="font-semibold text-gray-900 group-hover:text-indigo-600 max-w-sm truncate text-sm sm:text-base" title={listing.productName}>
                       {listing.productName}
                     </div>
-                    <div className="flex items-center gap-2 mt-0.5 text-[11px] text-gray-400">
-                      <span className="font-mono text-gray-600">{listing.sku}</span>
+                    <div className="flex items-center gap-2 mt-1 text-xs text-gray-600 flex-wrap">
+                      <span className="font-mono bg-gray-100 text-gray-800 px-2 py-0.5 rounded border border-gray-200">{listing.sku}</span>
                       <span>•</span>
-                      <span className="text-gray-900 font-medium">{listing.price}</span>
+                      <span className="text-gray-900 font-bold">{listing.price}</span>
                       <span>•</span>
-                      <span>Stock: {listing.availableStock}</span>
+                      <span className="font-medium text-gray-600">Stock: {listing.availableStock}</span>
                     </div>
                   </td>
 
                   {/* Amazon */}
-                  <td className="py-3 px-3 text-center whitespace-nowrap">
+                  <td className="py-3.5 px-3 text-center whitespace-nowrap">
                     {getChannelBadge(listing.amazonStatus)}
                   </td>
 
                   {/* Flipkart */}
-                  <td className="py-3 px-3 text-center whitespace-nowrap">
+                  <td className="py-3.5 px-3 text-center whitespace-nowrap">
                     {getChannelBadge(listing.flipkartStatus)}
                   </td>
 
                   {/* Meesho */}
-                  <td className="py-3 px-3 text-center whitespace-nowrap">
+                  <td className="py-3.5 px-3 text-center whitespace-nowrap">
                     {getChannelBadge(listing.meeshoStatus)}
                   </td>
 
                   {/* Shopify */}
-                  <td className="py-3 px-3 text-center whitespace-nowrap">
+                  <td className="py-3.5 px-3 text-center whitespace-nowrap">
                     {getChannelBadge(listing.shopifyStatus)}
                   </td>
 
                   {/* Overall Listing Status */}
-                  <td className="py-3 px-4 text-center whitespace-nowrap">
+                  <td className="py-3.5 px-4 text-center whitespace-nowrap">
                     {getOverallStatusBadge(listing.overallStatus)}
                   </td>
                 </tr>
@@ -396,18 +435,19 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
         </div>
 
         {filteredListings.length === 0 && (
-          <div className="p-8 text-center text-gray-500">
-            <p className="text-sm font-medium text-gray-700">No listings found</p>
-            <p className="text-xs text-gray-500 mt-1">
-              Try adjusting your channel filter or search term.
+          <div className="p-10 text-center text-gray-500">
+            <p className="text-base font-semibold text-gray-800">No listings found</p>
+            <p className="text-sm text-gray-500 mt-1">
+              No channel listings match &ldquo;{searchQuery}&rdquo;. Try adjusting your channel filter or search term.
             </p>
             <button
               type="button"
               onClick={() => {
                 setChannelFilter('All');
                 setSearchQuery('');
+                onSearchChange?.('');
               }}
-              className="mt-3 px-3 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 cursor-pointer"
+              className="mt-4 px-4 py-2 text-sm font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 cursor-pointer transition-colors"
             >
               Reset all filters
             </button>

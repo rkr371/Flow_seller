@@ -108,6 +108,7 @@ export const AlertsView: React.FC<AlertsViewProps> = ({ onNavigateToTab }) => {
 
   const filteredAlerts = alerts.filter((item) => {
     if (selectedFilter === 'All') return true;
+    if (selectedFilter === 'order') return item.type === 'order' || item.type === 'return';
     return item.type === selectedFilter;
   });
 
@@ -204,7 +205,7 @@ export const AlertsView: React.FC<AlertsViewProps> = ({ onNavigateToTab }) => {
           {[
             { key: 'All', label: `All (${alerts.length})` },
             { key: 'stock', label: `Inventory (${alerts.filter((a) => a.type === 'stock').length})` },
-            { key: 'order', label: `Orders (${alerts.filter((a) => a.type === 'order').length})` },
+            { key: 'order', label: `Orders (${alerts.filter((a) => a.type === 'order' || a.type === 'return').length})` },
             { key: 'system', label: `System (${alerts.filter((a) => a.type === 'system').length})` },
           ].map((tab) => (
             <button

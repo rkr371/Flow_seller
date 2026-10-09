@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Search,
   Bell,
@@ -9,9 +9,12 @@ import {
   Store,
   CheckCircle2,
   AlertCircle,
-  Settings as SettingsIcon
+  Settings as SettingsIcon,
+  Package,
+  ShoppingCart
 } from 'lucide-react';
 import { SellerProfile, NavItemKey } from '../types';
+import { initialProducts, initialOrders } from '../data/mockData';
 
 interface HeaderProps {
   sellerProfile: SellerProfile;
@@ -34,6 +37,71 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+
+  // Close search dropdown on click outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(e.target as Node)
+      ) {
+        setIsSearchFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, []);
+
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const showSearchDropdown = isSearchFocused && trimmedQuery.length > 0;
+
+  const matchedProducts = initialProducts.filter(
+    (p) =>
+      p.name.toLowerCase().includes(trimmedQuery) ||
+      p.sku.toLowerCase().includes(trimmedQuery) ||
+      p.category.toLowerCase().includes(trimmedQuery)
+  ).slice(0, 4);
+
+  const matchedOrders = initialOrders.filter(
+    (o) =>
+      o.orderId.toLowerCase().includes(trimmedQuery) ||
+      o.product.toLowerCase().includes(trimmedQuery) ||
+      o.customer.toLowerCase().includes(trimmedQuery) ||
+      o.marketplace.toLowerCase().includes(trimmedQuery)
+  ).slice(0, 4);
+
+  const handleSelectProduct = (name: string) => {
+    setSearchQuery(name);
+    setIsSearchFocused(false);
+    onNavigateToTab?.('Products');
+  };
+
+  const handleSelectOrder = (orderId: string) => {
+    setSearchQuery(orderId);
+    setIsSearchFocused(false);
+    onNavigateToTab?.('Orders');
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setIsSearchFocused(false);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      setIsSearchFocused(false);
+      if (
+        trimmedQuery.includes('ord') ||
+        (matchedOrders.length > 0 && matchedProducts.length === 0)
+      ) {
+        onNavigateToTab?.('Orders');
+      } else {
+        onNavigateToTab?.('Products');
+      }
+    }
+  };
 
   const notifications = [
     {
@@ -94,28 +162,233 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* Center: Search Field */}
-          <div className="flex-1 max-w-md mx-2">
+          <div ref={searchContainerRef} className="flex-1 max-w-2xl mx-2 sm:mx-4 relative">
             <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                <Search className="w-4 h-4" />
+              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
+                <Search className="w-5 h-5" />
               </div>
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setIsSearchFocused(true);
+                }}
+                onFocus={() => setIsSearchFocused(true)}
+                onKeyDown={handleSearchKeyDown}
                 placeholder="Search orders, products, SKUs, or marketplaces..."
-                className="w-full pl-9 pr-4 py-1.5 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-lg text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
+                className="w-full pl-10 pr-12 py-2 sm:py-2.5 text-xs sm:text-sm bg-gray-50/90 border border-gray-200 rounded-xl text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all shadow-2xs"
               />
               {searchQuery && (
                 <button
                   type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-xs text-gray-400 hover:text-gray-600"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setIsSearchFocused(false);
+                  }}
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-xs font-medium text-gray-400 hover:text-gray-700 cursor-pointer"
                 >
                   Clear
                 </button>
               )}
             </div>
+
+            {/* Live Search Results Dropdown */}
+            {showSearchDropdown && (
+              <div className="absolute left-0 right-0 top-full mt-2.5 bg-white rounded-2xl shadow-2xl border border-gray-200 overflow-hidden z-50 animate-in fade-in duration-100 max-h-[80vh] flex flex-col">
+                {/* Summary bar */}
+                <div className="px-4 sm:px-5 py-3 bg-gray-50/95 border-b border-gray-200 flex items-center justify-between text-xs sm:text-sm text-gray-700">
+                  <span className="font-medium">
+                    Search results for <strong className="text-indigo-700 font-bold">&ldquo;{searchQuery}&rdquo;</strong>
+                  </span>
+                  <span className="text-xs text-gray-500 font-normal">Press Enter to view • ESC to close</span>
+                </div>
+
+                <div className="overflow-y-auto divide-y divide-gray-100 p-2 space-y-2">
+                  {/* Products Matches */}
+                  {matchedProducts.length > 0 && (
+                    <div className="p-2">
+                      <div className="flex items-center justify-between px-2 pb-2 text-xs font-bold text-gray-500 uppercase tracking-wider">
+                        <span className="flex items-center gap-2">
+                          <Package className="w-4 h-4 text-indigo-600" />
+                          Products ({matchedProducts.length})
+                        </span>
+                        {onNavigateToTab && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsSearchFocused(false);
+                              onNavigateToTab('Products');
+                            }}
+                            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 lowercase cursor-pointer"
+                          >
+                            view all in products &rarr;
+                          </button>
+                        )}
+                      </div>
+                      <div className="space-y-1.5">
+                        {matchedProducts.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => handleSelectProduct(p.name)}
+                            className="w-full text-left p-3 rounded-xl hover:bg-indigo-50/60 border border-transparent hover:border-indigo-100 flex items-center justify-between gap-4 transition-all cursor-pointer group"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm sm:text-base font-semibold text-gray-900 group-hover:text-indigo-600 truncate">
+                                {p.name}
+                              </p>
+                              <div className="flex items-center gap-2 mt-1.5 text-xs text-gray-600 flex-wrap">
+                                <span className="font-mono font-medium bg-gray-100 text-gray-800 px-2 py-0.5 rounded border border-gray-200 text-xs">
+                                  {p.sku}
+                                </span>
+                                <span className="text-gray-500">•</span>
+                                <span className="font-medium text-gray-600">{p.category}</span>
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <span className="text-sm sm:text-base font-bold text-gray-900 block">
+                                {p.price}
+                              </span>
+                              <span
+                                className={`inline-block mt-1 text-xs font-semibold px-2 py-0.5 rounded-full ${
+                                  p.stock > 0
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                }`}
+                              >
+                                {p.stock > 0 ? `${p.stock} in stock` : 'Out of stock'}
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Orders Matches */}
+                  {matchedOrders.length > 0 && (
+                    <div className="p-2">
+                      <div className="flex items-center justify-between px-2 pb-2 text-xs font-bold text-gray-500 uppercase tracking-wider">
+                        <span className="flex items-center gap-2">
+                          <ShoppingCart className="w-4 h-4 text-indigo-600" />
+                          Orders ({matchedOrders.length})
+                        </span>
+                        {onNavigateToTab && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsSearchFocused(false);
+                              onNavigateToTab('Orders');
+                            }}
+                            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 lowercase cursor-pointer"
+                          >
+                            view all in orders &rarr;
+                          </button>
+                        )}
+                      </div>
+                      <div className="space-y-1.5">
+                        {matchedOrders.map((o) => (
+                          <button
+                            key={o.id}
+                            type="button"
+                            onClick={() => handleSelectOrder(o.orderId)}
+                            className="w-full text-left p-3 rounded-xl hover:bg-indigo-50/60 border border-transparent hover:border-indigo-100 flex items-center justify-between gap-4 transition-all cursor-pointer group"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm sm:text-base font-semibold text-gray-900 group-hover:text-indigo-600 truncate">
+                                <span className="font-mono font-bold text-indigo-600 mr-2 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100 text-xs sm:text-sm">
+                                  {o.orderId}
+                                </span>
+                                {o.product}
+                              </p>
+                              <div className="flex items-center gap-2.5 mt-1.5 text-xs text-gray-600 flex-wrap">
+                                <span className="font-medium text-gray-900">Customer: {o.customer}</span>
+                                <span className="text-gray-400">•</span>
+                                <span className="bg-gray-100 text-gray-700 px-2 py-0.5 rounded font-medium text-xs">
+                                  {o.marketplace}
+                                </span>
+                                <span className="text-gray-400">•</span>
+                                <span className="text-gray-500">{o.date}</span>
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <span className="text-sm sm:text-base font-bold text-gray-900 block">
+                                {o.amount}
+                              </span>
+                              <span className="inline-block mt-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 border border-gray-200">
+                                {o.status}
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* No matches */}
+                  {matchedProducts.length === 0 && matchedOrders.length === 0 && (
+                    <div className="p-8 text-center">
+                      <p className="text-base font-semibold text-gray-900">No items found</p>
+                      <p className="text-sm text-gray-500 mt-1">
+                        No products or orders matching &ldquo;{searchQuery}&rdquo;.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setIsSearchFocused(false);
+                        }}
+                        className="mt-4 px-4 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-sm font-semibold cursor-pointer transition-colors"
+                      >
+                        Clear search query
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer with quick action tabs */}
+                <div className="px-4 sm:px-5 py-3 bg-gray-50/95 border-t border-gray-200 flex items-center justify-between text-xs sm:text-sm text-gray-600">
+                  <span className="font-medium">Browse module:</span>
+                  <div className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
+                    {onNavigateToTab && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsSearchFocused(false);
+                            onNavigateToTab('Orders');
+                          }}
+                          className="px-2.5 py-1 bg-white hover:bg-gray-100 text-indigo-600 rounded-md border border-gray-200 cursor-pointer transition-colors shadow-2xs"
+                        >
+                          Orders
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsSearchFocused(false);
+                            onNavigateToTab('Products');
+                          }}
+                          className="px-2.5 py-1 bg-white hover:bg-gray-100 text-indigo-600 rounded-md border border-gray-200 cursor-pointer transition-colors shadow-2xs"
+                        >
+                          Products
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsSearchFocused(false);
+                            onNavigateToTab('Inventory');
+                          }}
+                          className="px-2.5 py-1 bg-white hover:bg-gray-100 text-indigo-600 rounded-md border border-gray-200 cursor-pointer transition-colors shadow-2xs"
+                        >
+                          Inventory
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right section: Notification & Seller Profile */}

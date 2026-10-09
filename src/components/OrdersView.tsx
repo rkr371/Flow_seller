@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Search,
   ShoppingCart,
@@ -16,21 +16,52 @@ import {
 } from 'lucide-react';
 import { OrderItem, OrderStatus, MarketplaceType } from '../types';
 import { initialOrders } from '../data/mockData';
+import { fetchOrdersApi } from '../services/api';
 
 interface OrdersViewProps {
   globalSearchQuery?: string;
+  onSearchChange?: (query: string) => void;
 }
 
-export const OrdersView: React.FC<OrdersViewProps> = ({ globalSearchQuery = '' }) => {
-  const [orders] = useState<OrderItem[]>(initialOrders);
+export const OrdersView: React.FC<OrdersViewProps> = ({
+  globalSearchQuery = '',
+  onSearchChange,
+}) => {
+  const [orders, setOrders] = useState<OrderItem[]>(initialOrders);
   const [selectedMarketplace, setSelectedMarketplace] = useState<string>('All');
   const [selectedStatus, setSelectedStatus] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>(globalSearchQuery);
   const [activeOrder, setActiveOrder] = useState<OrderItem | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+
+  // Sync search state when Header query changes
+  useEffect(() => {
+    setSearchQuery(globalSearchQuery);
+  }, [globalSearchQuery]);
+
+  // Load orders from REST API
+  useEffect(() => {
+    let isMounted = true;
+    async function loadOrders() {
+      setIsLoading(true);
+      try {
+        const data = await fetchOrdersApi();
+        if (isMounted && data && data.length > 0) {
+          setOrders(data);
+        }
+      } catch (err) {
+        console.warn('Failed to load orders from API:', err);
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    }
+    loadOrders();
+    return () => { isMounted = false; };
+  }, []);
 
   // Compute counts for summary cards
   const totalOrdersCount = orders.length;
-  const pendingCount = orders.filter((o) => o.status === 'Pending').length;
+  const pendingCount = orders.filter((o) => o.status === 'Pending' || o.status === 'Processing').length;
   const shippedCount = orders.filter((o) => o.status === 'Shipped').length;
   const deliveredCount = orders.filter((o) => o.status === 'Delivered').length;
   const returnedCount = orders.filter((o) => o.status === 'Returned').length;
@@ -40,7 +71,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ globalSearchQuery = '' }
     const matchesMarketplace =
       selectedMarketplace === 'All' || order.marketplace === selectedMarketplace;
     const matchesStatus =
-      selectedStatus === 'All' || order.status === selectedStatus;
+      selectedStatus === 'All' ||
+      order.status === selectedStatus ||
+      (selectedStatus === 'Pending' && order.status === 'Processing');
     const effectiveQuery = searchQuery.trim().toLowerCase();
     const matchesSearch =
       !effectiveQuery ||
@@ -261,22 +294,28 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ globalSearchQuery = '' }
       <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-xs space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Simple Search Field */}
-          <div className="relative flex-1 max-w-md">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-              <Search className="w-4 h-4" />
+          <div className="relative flex-1 max-w-lg lg:max-w-xl">
+            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
+              <Search className="w-4.5 h-4.5" />
             </div>
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                onSearchChange?.(e.target.value);
+              }}
               placeholder="Search by Order ID, Product, Customer..."
-              className="w-full pl-9 pr-4 py-1.5 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-lg text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
+              className="w-full pl-10 pr-10 py-2 sm:py-2.5 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-xs text-gray-400 hover:text-gray-600"
+                onClick={() => {
+                  setSearchQuery('');
+                  onSearchChange?.('');
+                }}
+                className="absolute inset-y-0 right-0 pr-3 flex items-center text-xs font-medium text-gray-400 hover:text-gray-600 cursor-pointer"
               >
                 Clear
               </button>
@@ -291,6 +330,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ globalSearchQuery = '' }
                 setSelectedMarketplace('All');
                 setSelectedStatus('All');
                 setSearchQuery('');
+                onSearchChange?.('');
               }}
               className="text-xs text-indigo-600 hover:text-indigo-800 font-medium self-end md:self-auto cursor-pointer"
             >
@@ -341,19 +381,44 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ globalSearchQuery = '' }
         </div>
       </div>
 
+      {/* Active Search Banner */}
+      {searchQuery && (
+        <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl px-4 py-3 flex items-center justify-between text-sm text-indigo-950 flex-wrap gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-medium text-gray-700">Search results for:</span>
+            <span className="font-bold text-indigo-700 bg-white px-2.5 py-0.5 rounded-md border border-indigo-200 shadow-2xs">
+              &ldquo;{searchQuery}&rdquo;
+            </span>
+            <span className="text-xs font-semibold text-indigo-600 bg-indigo-100/60 px-2 py-0.5 rounded-full">
+              {filteredOrders.length} {filteredOrders.length === 1 ? 'order' : 'orders'} found
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery('');
+              onSearchChange?.('');
+            }}
+            className="text-xs font-semibold text-indigo-700 hover:text-indigo-900 bg-white px-3 py-1 rounded-lg border border-indigo-200 hover:bg-indigo-50 cursor-pointer transition-colors shadow-2xs"
+          >
+            Clear Search
+          </button>
+        </div>
+      )}
+
       {/* Orders Table */}
       <div className="bg-white border border-gray-200 rounded-xl shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-left text-sm">
             <thead>
-              <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-medium">
-                <th className="py-3 px-4">Order ID</th>
-                <th className="py-3 px-4">Product</th>
-                <th className="py-3 px-3">Marketplace</th>
-                <th className="py-3 px-4">Customer</th>
-                <th className="py-3 px-3 text-right">Amount</th>
-                <th className="py-3 px-4">Date</th>
-                <th className="py-3 px-4 text-center">Status</th>
+              <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-semibold text-xs uppercase tracking-wider">
+                <th className="py-3.5 px-4">Order ID</th>
+                <th className="py-3.5 px-4">Product</th>
+                <th className="py-3.5 px-3">Marketplace</th>
+                <th className="py-3.5 px-4">Customer</th>
+                <th className="py-3.5 px-3 text-right">Amount</th>
+                <th className="py-3.5 px-4">Date</th>
+                <th className="py-3.5 px-4 text-center">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 text-gray-800">
@@ -364,19 +429,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ globalSearchQuery = '' }
                   className="hover:bg-indigo-50/40 transition-colors cursor-pointer group"
                 >
                   {/* Order ID */}
-                  <td className="py-3 px-4 font-mono font-medium text-gray-900 group-hover:text-indigo-600">
+                  <td className="py-3.5 px-4 font-mono font-bold text-gray-900 group-hover:text-indigo-600">
                     {order.orderId}
                   </td>
 
                   {/* Product */}
-                  <td className="py-3 px-4 font-medium text-gray-900 max-w-xs truncate" title={order.product}>
+                  <td className="py-3.5 px-4 font-semibold text-gray-900 max-w-sm truncate" title={order.product}>
                     {order.product}
                   </td>
 
                   {/* Marketplace */}
-                  <td className="py-3 px-3">
+                  <td className="py-3.5 px-3">
                     <span
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${getPlatformBadge(
+                      className={`text-xs font-semibold px-2.5 py-0.5 rounded border ${getPlatformBadge(
                         order.marketplace
                       )}`}
                     >
@@ -385,27 +450,27 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ globalSearchQuery = '' }
                   </td>
 
                   {/* Customer */}
-                  <td className="py-3 px-4 text-gray-700">
-                    <div className="font-medium text-gray-900">{order.customer}</div>
+                  <td className="py-3.5 px-4 text-gray-700">
+                    <div className="font-semibold text-gray-900">{order.customer}</div>
                     {order.customerEmail && (
-                      <div className="text-[10px] text-gray-400 truncate max-w-[130px]">
+                      <div className="text-xs text-gray-500 truncate max-w-[150px]">
                         {order.customerEmail}
                       </div>
                     )}
                   </td>
 
                   {/* Amount */}
-                  <td className="py-3 px-3 text-right font-semibold text-gray-900">
+                  <td className="py-3.5 px-3 text-right font-bold text-gray-900 text-sm sm:text-base">
                     {order.amount}
                   </td>
 
                   {/* Date */}
-                  <td className="py-3 px-4 text-gray-500 whitespace-nowrap">
+                  <td className="py-3.5 px-4 text-xs sm:text-sm text-gray-600 whitespace-nowrap">
                     {order.date}
                   </td>
 
                   {/* Status */}
-                  <td className="py-3 px-4 text-center whitespace-nowrap">
+                  <td className="py-3.5 px-4 text-center whitespace-nowrap">
                     {getStatusBadge(order.status)}
                   </td>
                 </tr>
@@ -416,10 +481,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ globalSearchQuery = '' }
 
         {/* Empty State */}
         {filteredOrders.length === 0 && (
-          <div className="p-8 text-center text-gray-500">
-            <p className="text-sm font-medium text-gray-700">No orders found</p>
-            <p className="text-xs text-gray-500 mt-1">
-              Try adjusting your search query, marketplace, or status filters.
+          <div className="p-10 text-center text-gray-500">
+            <p className="text-base font-semibold text-gray-800">No orders found</p>
+            <p className="text-sm text-gray-500 mt-1">
+              No orders matched &ldquo;{searchQuery}&rdquo;. Try adjusting your search query, marketplace, or status filters.
             </p>
             <button
               type="button"
@@ -427,8 +492,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ globalSearchQuery = '' }
                 setSelectedMarketplace('All');
                 setSelectedStatus('All');
                 setSearchQuery('');
+                onSearchChange?.('');
               }}
-              className="mt-3 px-3 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 cursor-pointer"
+              className="mt-4 px-4 py-2 text-sm font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 cursor-pointer transition-colors"
             >
               Reset all filters
             </button>

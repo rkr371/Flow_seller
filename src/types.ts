@@ -4,6 +4,7 @@ export type NavItemKey =
   | 'Inventory'
   | 'Products'
   | 'Listings'
+  | 'Marketplaces'
   | 'Analytics'
   | 'Profit'
   | 'Shipping'
@@ -164,6 +165,11 @@ export interface ChatMessage {
   sender: 'user' | 'assistant';
   text: string;
   timestamp: string;
+  suggestedFollowUps?: string[];
+  isError?: boolean;
+  retryText?: string;
+  source?: 'gemini' | 'calculated_fallback';
+  model?: string;
 }
 
 export interface CourierOption {

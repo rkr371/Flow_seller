@@ -8,6 +8,7 @@ import { OrdersView } from './components/OrdersView';
 import { InventoryView } from './components/InventoryView';
 import { ProductsView } from './components/ProductsView';
 import { ListingsView } from './components/ListingsView';
+import { MarketplacesView } from './components/MarketplacesView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { ProfitView } from './components/ProfitView';
 import { ShippingView } from './components/ShippingView';
@@ -23,19 +24,25 @@ export default function App() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  const sellerProfile: SellerProfile = {
+  const [sellerProfile, setSellerProfile] = useState<SellerProfile>({
     name: 'Rajesh Sharma',
     storeName: 'Apex Retailers India',
-    email: 'rajesh@apexretail.in',
+    email: 'seller@flowseller.ai',
     tier: 'Multi-Channel Pro',
-  };
+  });
 
-  const handleLogin = () => {
+  const handleLogin = (profile?: SellerProfile) => {
+    if (profile) {
+      setSellerProfile(profile);
+    }
     setIsAuthenticated(true);
     setCurrentTab('Dashboard');
   };
 
   const handleLogout = () => {
+    try {
+      localStorage.removeItem('flowseller_auth_token');
+    } catch {}
     setIsAuthenticated(false);
     setIsMobileMenuOpen(false);
   };
@@ -51,17 +58,29 @@ export default function App() {
           <DashboardView
             searchQuery={searchQuery}
             onNavigateToTab={(tab) => setCurrentTab(tab)}
+            onClearSearch={() => setSearchQuery('')}
           />
         );
       case 'Orders':
-        return <OrdersView globalSearchQuery={searchQuery} />;
+        return (
+          <OrdersView
+            globalSearchQuery={searchQuery}
+            onSearchChange={(q) => setSearchQuery(q)}
+          />
+        );
       case 'Inventory':
-        return <InventoryView globalSearchQuery={searchQuery} />;
+        return (
+          <InventoryView
+            globalSearchQuery={searchQuery}
+            onSearchChange={(q) => setSearchQuery(q)}
+          />
+        );
       case 'Products':
         return (
           <ProductsView
             globalSearchQuery={searchQuery}
             onNavigateToListings={() => setCurrentTab('Listings')}
+            onSearchChange={(q) => setSearchQuery(q)}
           />
         );
       case 'Listings':
@@ -69,8 +88,11 @@ export default function App() {
           <ListingsView
             globalSearchQuery={searchQuery}
             onNavigateToProducts={() => setCurrentTab('Products')}
+            onSearchChange={(q) => setSearchQuery(q)}
           />
         );
+      case 'Marketplaces':
+        return <MarketplacesView />;
       case 'Analytics':
         return (
           <AnalyticsView

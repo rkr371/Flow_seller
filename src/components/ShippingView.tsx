@@ -102,6 +102,10 @@ export const ShippingView: React.FC = () => {
     const highest = sorted[sorted.length - 1].estimatedCost;
     const saving = highest - lowest;
 
+    couriersList.forEach((c) => {
+      c.isLowestCost = c.estimatedCost === lowest;
+    });
+
     return {
       couriers: couriersList,
       lowestCost: lowest,

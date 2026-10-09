@@ -1,0 +1,211 @@
+import { relations } from 'drizzle-orm';
+import {
+  boolean,
+  integer,
+  numeric,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+} from 'drizzle-orm/pg-core';
+
+// 1. Users Table
+export const users = pgTable('users', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(), // Firebase Auth UID or generated user ID
+  email: text('email').notNull().unique(),
+  displayName: text('display_name'),
+  passwordHash: text('password_hash'),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+// 2. Seller Profiles Table
+export const sellerProfiles = pgTable('seller_profiles', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull()
+    .unique(),
+  storeName: text('store_name').notNull(),
+  sellerName: text('seller_name').notNull(),
+  email: text('email').notNull(),
+  phone: text('phone'),
+  gstin: text('gstin'),
+  warehousePincode: text('warehouse_pincode'),
+  city: text('city'),
+  tier: text('tier').default('Multi-Channel Pro'),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+// 3. Products Table
+export const products = pgTable('products', {
+  id: serial('id').primaryKey(),
+  sellerId: integer('seller_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  productId: text('product_id').notNull(),
+  name: text('name').notNull(),
+  sku: text('sku').notNull(),
+  category: text('category').notNull(),
+  price: text('price').notNull(), // Formatted e.g. '₹1,499'
+  numericPrice: numeric('numeric_price', { precision: 10, scale: 2 }),
+  costPrice: text('cost_price'),
+  numericCostPrice: numeric('numeric_cost_price', { precision: 10, scale: 2 }),
+  stock: integer('stock').notNull().default(0),
+  status: text('status').notNull().default('Active'),
+  description: text('description'),
+  imageUrl: text('image_url'),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+// 4. Inventory Table
+export const inventory = pgTable('inventory', {
+  id: serial('id').primaryKey(),
+  sellerId: integer('seller_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  invId: text('inv_id').notNull(),
+  sku: text('sku').notNull(),
+  product: text('product').notNull(),
+  totalStock: integer('total_stock').notNull().default(0),
+  available: integer('available').notNull().default(0),
+  reserved: integer('reserved').notNull().default(0),
+  marketplace: text('marketplace').notNull().default('All Channels'),
+  status: text('status').notNull().default('In Stock'),
+  category: text('category'),
+  unitPrice: text('unit_price'),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+// 5. Orders Table
+export const orders = pgTable('orders', {
+  id: serial('id').primaryKey(),
+  sellerId: integer('seller_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  orderId: text('order_id').notNull(),
+  product: text('product').notNull(),
+  marketplace: text('marketplace').notNull(),
+  customer: text('customer').notNull(),
+  customerEmail: text('customer_email'),
+  amount: text('amount').notNull(),
+  numericAmount: numeric('numeric_amount', { precision: 10, scale: 2 }).notNull(),
+  date: text('date').notNull(),
+  status: text('status').notNull().default('Pending'),
+  shippingAddress: text('shipping_address'),
+  shippingCarrier: text('shipping_carrier'),
+  trackingNumber: text('tracking_number'),
+  quantity: integer('quantity').notNull().default(1),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+// 6. Order Items Table
+export const orderItems = pgTable('order_items', {
+  id: serial('id').primaryKey(),
+  orderRefId: integer('order_ref_id')
+    .references(() => orders.id, { onDelete: 'cascade' })
+    .notNull(),
+  productId: text('product_id'),
+  sku: text('sku'),
+  name: text('name').notNull(),
+  quantity: integer('quantity').notNull().default(1),
+  price: numeric('price', { precision: 10, scale: 2 }).notNull(),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+// 7. Marketplace Connections Table
+export const marketplaceConnections = pgTable('marketplace_connections', {
+  id: serial('id').primaryKey(),
+  sellerId: integer('seller_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  code: text('code').notNull(), // amazon, flipkart, meesho, shopify
+  name: text('name').notNull(),
+  status: text('status').notNull().default('Connected'),
+  ordersCount: integer('orders_count').notNull().default(0),
+  salesVolume: text('sales_volume').notNull().default('₹0'),
+  activeListings: integer('active_listings').notNull().default(0),
+  lastSync: text('last_sync').notNull().default('Just now'),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+// 8. Sales Records Table
+export const salesRecords = pgTable('sales_records', {
+  id: serial('id').primaryKey(),
+  sellerId: integer('seller_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  date: text('date').notNull(),
+  day: text('day').notNull(),
+  amount: numeric('amount', { precision: 10, scale: 2 }).notNull(),
+  ordersCount: integer('orders_count').notNull().default(0),
+  platform: text('platform'),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+// 9. Business Expenses Table
+export const businessExpenses = pgTable('business_expenses', {
+  id: serial('id').primaryKey(),
+  sellerId: integer('seller_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  category: text('category').notNull(),
+  amount: numeric('amount', { precision: 10, scale: 2 }).notNull(),
+  description: text('description'),
+  date: text('date').notNull(),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+// 10. Notifications / Alerts Table
+export const notifications = pgTable('notifications', {
+  id: serial('id').primaryKey(),
+  sellerId: integer('seller_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  notifId: text('notif_id').notNull(),
+  type: text('type').notNull(),
+  severity: text('severity').notNull().default('medium'),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  timestamp: text('timestamp').notNull(),
+  isRead: boolean('is_read').notNull().default(false),
+  actionText: text('action_text'),
+  targetTab: text('target_tab'),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+// Relations
+export const usersRelations = relations(users, ({ one, many }) => ({
+  sellerProfile: one(sellerProfiles, {
+    fields: [users.id],
+    references: [sellerProfiles.userId],
+  }),
+  products: many(products),
+  inventory: many(inventory),
+  orders: many(orders),
+  marketplaces: many(marketplaceConnections),
+  salesRecords: many(salesRecords),
+  businessExpenses: many(businessExpenses),
+  notifications: many(notifications),
+}));
+
+export const ordersRelations = relations(orders, ({ one, many }) => ({
+  seller: one(users, {
+    fields: [orders.sellerId],
+    references: [users.id],
+  }),
+  items: many(orderItems),
+}));
+
+export const orderItemsRelations = relations(orderItems, ({ one }) => ({
+  order: one(orders, {
+    fields: [orderItems.orderRefId],
+    references: [orders.id],
+  }),
+}));

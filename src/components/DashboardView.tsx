@@ -23,6 +23,7 @@ import {
 interface DashboardViewProps {
   searchQuery: string;
   onNavigateToTab?: (tab: any) => void;
+  onClearSearch?: () => void;
 }
 
 // 7-day sales mock data
@@ -135,6 +136,7 @@ const recentOrders: RecentOrderData[] = [
 export const DashboardView: React.FC<DashboardViewProps> = ({
   searchQuery,
   onNavigateToTab,
+  onClearSearch,
 }) => {
   const [activeDayHover, setActiveDayHover] = useState<SalesDayData | null>(null);
 
@@ -207,6 +209,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Active Search Banner on Dashboard */}
+      {searchQuery && (
+        <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl px-4 py-3 flex items-center justify-between text-sm text-indigo-950 flex-wrap gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-medium text-gray-700">Filtering dashboard by:</span>
+            <span className="font-bold text-indigo-700 bg-white px-2.5 py-0.5 rounded-md border border-indigo-200 shadow-2xs">
+              &ldquo;{searchQuery}&rdquo;
+            </span>
+            <span className="text-xs font-semibold text-indigo-600 bg-indigo-100/60 px-2 py-0.5 rounded-full">
+              {filteredProducts.length} top products • {filteredOrders.length} recent orders
+            </span>
+          </div>
+          {onClearSearch && (
+            <button
+              type="button"
+              onClick={onClearSearch}
+              className="text-xs font-semibold text-indigo-700 hover:text-indigo-900 bg-white px-3 py-1 rounded-lg border border-indigo-200 hover:bg-indigo-50 cursor-pointer transition-colors shadow-2xs"
+            >
+              Clear Search
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 1. WELCOME HEADER */}
       <div className="bg-white border border-gray-200 rounded-xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -577,6 +603,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </tbody>
             </table>
           </div>
+
+          {filteredProducts.length === 0 && (
+            <div className="py-8 text-center text-xs text-gray-500">
+              No products matching search query &ldquo;{searchQuery}&rdquo;.
+            </div>
+          )}
         </div>
       </div>
 

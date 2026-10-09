@@ -16,6 +16,7 @@ import {
   Layers
 } from 'lucide-react';
 import { SellerProfile } from '../types';
+import { AmazonConnectionCard } from './AmazonConnectionCard';
 
 interface SettingsViewProps {
   sellerProfile: SellerProfile;
@@ -214,6 +215,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ sellerProfile }) => 
             <span className="text-xs text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
               4 / 4 Channels Live
             </span>
+          </div>
+
+          {/* Official Amazon SP-API Card */}
+          <AmazonConnectionCard />
+
+          <div className="pt-2">
+            <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Other Connected Channels</h3>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
