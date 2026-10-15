@@ -60,7 +60,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           setProducts(data);
         }
       } catch (err) {
-        console.warn('Failed to load products from API:', err);
+        // Silently preserve local state if network is unavailable
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -193,7 +193,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       price: newProduct.price,
       stock: newProduct.stock,
       description: newProduct.description,
-    }).catch((err) => console.warn('API creation failed, saved locally:', err));
+    }).catch(() => {
+      // Local optimistic state is retained
+    });
     setFormData({
       name: '',
       sku: '',
@@ -403,9 +405,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         </div>
       )}
 
-      {/* Products Table */}
+      {/* Products Container: Desktop Table (md+) and Mobile Cards (phone) */}
       <div className="bg-white border border-gray-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Desktop / Laptop PC Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-semibold text-xs uppercase tracking-wider">
@@ -486,6 +489,56 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               ))}
             </tbody>
           </table>
+        </div>
+
+        {/* Mobile Phone Screen Card View (<md) */}
+        <div className="md:hidden divide-y divide-gray-100">
+          {filteredProducts.map((product) => (
+            <div
+              key={product.id}
+              className="p-4 hover:bg-gray-50 transition-colors space-y-2.5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-lg bg-gray-100 border border-gray-200 flex items-center justify-center text-indigo-500 shrink-0">
+                    <Package className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <span className="font-mono text-xs font-bold text-gray-900 block">
+                      {product.sku}
+                    </span>
+                    <span className="text-[11px] text-gray-500">{product.category}</span>
+                  </div>
+                </div>
+                <div>{getStatusBadge(product.status, product.stock)}</div>
+              </div>
+
+              <div className="text-xs font-semibold text-gray-900 line-clamp-2 leading-relaxed">
+                {product.name}
+              </div>
+
+              <div className="flex items-center justify-between text-xs pt-1 border-t border-gray-50">
+                <div>
+                  <span className="text-[10px] text-gray-400 block">Selling Price</span>
+                  <span className="text-sm font-bold text-gray-900">{product.price}</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-[10px] text-gray-400 block">Current Stock</span>
+                  <span
+                    className={`font-semibold ${
+                      product.stock === 0
+                        ? 'text-rose-600 font-bold'
+                        : product.stock < 10
+                        ? 'text-amber-600'
+                        : 'text-gray-800'
+                    }`}
+                  >
+                    {product.stock} units
+                  </span>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
 
         {filteredProducts.length === 0 && (

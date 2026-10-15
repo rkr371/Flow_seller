@@ -46,9 +46,14 @@ export const AmazonConnectionCard: React.FC = () => {
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [syncMessage, setSyncMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showConnectModal, setShowConnectModal] = useState<boolean>(false);
+  const [showDisconnectModal, setShowDisconnectModal] = useState<boolean>(false);
+  const [showInstructions, setShowInstructions] = useState<boolean>(true);
   const [showTestResults, setShowTestResults] = useState<boolean>(false);
   const [testSuiteLoading, setTestSuiteLoading] = useState<boolean>(false);
   const [testResults, setTestResults] = useState<any>(null);
+  const [connectTab, setConnectTab] = useState<'manual' | 'oauth' | 'demo'>('manual');
+  const [authUrlLoading, setAuthUrlLoading] = useState<boolean>(false);
+  const [authUrlData, setAuthUrlData] = useState<{ url: string; state: string } | null>(null);
 
   // Connection form state
   const [connectForm, setConnectForm] = useState({
@@ -68,7 +73,7 @@ export const AmazonConnectionCard: React.FC = () => {
       const data = await fetchAmazonStatusApi();
       if (data) setStatusData(data);
     } catch (err) {
-      console.warn('Could not refresh Amazon status:', err);
+      // Retain previous status state
     } finally {
       setIsLoading(false);
     }
@@ -87,9 +92,15 @@ export const AmazonConnectionCard: React.FC = () => {
     try {
       const result = await syncAmazonStoreApi();
       if (result.status === 'success') {
+        const demoNote = result.isDemoMode ? ' [Demo Mode Simulated]' : '';
         setSyncMessage({
           type: 'success',
-          text: `Sync completed in ${result.executionTimeMs}ms. (${result.importedOrders} orders, ${result.importedInventory} inventory items, ${result.importedProducts} products imported/updated).`,
+          text: `Sync completed in ${result.executionTimeMs}ms.${demoNote} (${result.importedOrders} orders, ${result.importedInventory} inventory items, ${result.importedProducts} products synchronized).`,
+        });
+      } else if (result.status === 'in_progress') {
+        setSyncMessage({
+          type: 'error',
+          text: result.message || 'Synchronization is already active for this seller.',
         });
       } else {
         setSyncMessage({
@@ -109,17 +120,32 @@ export const AmazonConnectionCard: React.FC = () => {
     }
   };
 
-  // Handle Disconnect
-  const handleDisconnect = async () => {
-    if (!window.confirm('Are you sure you want to disconnect your Amazon store? Your existing synced records will remain in FlowSeller.')) {
-      return;
-    }
+  // Safe Disconnect Handler (Clears credentials on server, preserves historical orders)
+  const handleConfirmDisconnect = async () => {
+    setShowDisconnectModal(false);
     try {
       await disconnectAmazonStoreApi();
       await refreshStatus();
-      setSyncMessage({ type: 'success', text: 'Amazon store successfully disconnected.' });
+      setSyncMessage({
+        type: 'success',
+        text: 'Amazon store disconnected successfully. All historical records remain intact in your database.',
+      });
     } catch (err: any) {
       setSyncMessage({ type: 'error', text: err.message || 'Failed to disconnect.' });
+    }
+  };
+
+  // Fetch official Amazon OAuth Consent URL
+  const handleGetAuthUrl = async () => {
+    setAuthUrlLoading(true);
+    setConnectError(null);
+    try {
+      const data = await fetchAmazonAuthUrlApi();
+      setAuthUrlData(data);
+    } catch (err: any) {
+      setConnectError(err.message || 'Failed to generate Amazon authorization URL');
+    } finally {
+      setAuthUrlLoading(false);
     }
   };
 
@@ -159,30 +185,37 @@ export const AmazonConnectionCard: React.FC = () => {
     switch (statusData.status) {
       case 'Connected':
         return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            Connected
-          </span>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              Connected
+            </span>
+            {statusData.isDemoMode && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+                Demo Mode (Simulated)
+              </span>
+            )}
+          </div>
         );
       case 'Syncing':
         return (
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
             <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            Syncing...
+            Pending (Syncing...)
           </span>
         );
       case 'Connecting':
         return (
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
             <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            Connecting...
+            Pending (Connecting...)
           </span>
         );
       case 'Sync Failed':
         return (
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
             <XCircle className="w-3.5 h-3.5" />
-            Sync Failed
+            Error (Sync Failed)
           </span>
         );
       case 'Disconnected':
@@ -195,9 +228,9 @@ export const AmazonConnectionCard: React.FC = () => {
       case 'Not Connected':
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            Not Connected
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 border border-gray-300">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+            Disconnected
           </span>
         );
     }
@@ -225,12 +258,12 @@ export const AmazonConnectionCard: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0 pt-2 sm:pt-0">
             <button
               type="button"
               onClick={handleRunTests}
               disabled={testSuiteLoading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-medium transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-medium transition-colors cursor-pointer min-h-[38px] sm:min-h-0"
               title="Execute automated SP-API test suite with mocked responses"
             >
               <FlaskConical className="w-3.5 h-3.5" />
@@ -243,26 +276,26 @@ export const AmazonConnectionCard: React.FC = () => {
                   type="button"
                   onClick={handleSyncNow}
                   disabled={isSyncing}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-60 min-h-[38px] sm:min-h-0"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                   <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={handleDisconnect}
-                  className="px-3 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-medium transition-colors cursor-pointer"
+                  onClick={() => setShowDisconnectModal(true)}
+                  className="px-3 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-medium transition-colors cursor-pointer min-h-[38px] sm:min-h-0"
                 >
-                  Disconnect
+                  Disconnect Amazon
                 </button>
               </>
             ) : (
               <button
                 type="button"
                 onClick={() => setShowConnectModal(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FF9900] hover:bg-[#e88b00] text-gray-900 text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FF9900] hover:bg-[#e88b00] text-gray-900 text-xs font-bold shadow-xs transition-colors cursor-pointer min-h-[38px] sm:min-h-0"
               >
-                <span>Connect Amazon Store</span>
+                <span>Connect Amazon</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}
@@ -364,6 +397,59 @@ export const AmazonConnectionCard: React.FC = () => {
         </div>
       )}
 
+      {/* 4-Step Connection Instructions Accordion / Guide */}
+      <div className="border-t border-gray-200 bg-gray-50/70 p-5 sm:p-6 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0" />
+            <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider">
+              Amazon Selling Partner API (SP-API) Connection Guide
+            </h4>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowInstructions(!showInstructions)}
+            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
+          >
+            <span>{showInstructions ? 'Hide Guide' : 'Show Guide'}</span>
+            {showInstructions ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+
+        {showInstructions && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1 text-xs">
+            <div className="bg-white p-3.5 rounded-lg border border-gray-200 space-y-1.5 shadow-2xs">
+              <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-[11px]">1</span>
+              <p className="font-bold text-gray-900">Developer Profile</p>
+              <p className="text-[11px] text-gray-500 leading-relaxed">
+                Log into Amazon Seller Central &gt; Partner Network &gt; Develop Apps. Register your developer profile requesting Orders, Inventory, and Product Listing roles.
+              </p>
+            </div>
+            <div className="bg-white p-3.5 rounded-lg border border-gray-200 space-y-1.5 shadow-2xs">
+              <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-[11px]">2</span>
+              <p className="font-bold text-gray-900">LWA Credentials</p>
+              <p className="text-[11px] text-gray-500 leading-relaxed">
+                Create a private or draft SP-API App to obtain your Login with Amazon (LWA) Client ID and LWA Client Secret.
+              </p>
+            </div>
+            <div className="bg-white p-3.5 rounded-lg border border-gray-200 space-y-1.5 shadow-2xs">
+              <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-[11px]">3</span>
+              <p className="font-bold text-gray-900">OAuth / Refresh Token</p>
+              <p className="text-[11px] text-gray-500 leading-relaxed">
+                Authorize your store through Amazon OAuth consent or self-authorization in Seller Central to generate your permanent LWA Refresh Token.
+              </p>
+            </div>
+            <div className="bg-white p-3.5 rounded-lg border border-gray-200 space-y-1.5 shadow-2xs">
+              <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-[11px]">4</span>
+              <p className="font-bold text-gray-900">Encrypted Cloud Sync</p>
+              <p className="text-[11px] text-gray-500 leading-relaxed">
+                FlowSeller AI securely stores tokens encrypted with AES-256-GCM. Orders, catalog items, and stock synchronize incrementally with rate-limit backoff.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Automated SP-API Verification Test Suite Drawer */}
       {showTestResults && (
         <div className="border-t border-purple-200 bg-purple-50/30 p-5 sm:p-6 animate-in fade-in">
@@ -424,6 +510,47 @@ export const AmazonConnectionCard: React.FC = () => {
         </div>
       )}
 
+      {/* Safe Disconnect Confirmation Modal */}
+      {showDisconnectModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-gray-900">Disconnect Amazon Store?</h3>
+                <p className="text-xs text-gray-500">Confirm Amazon SP-API disconnection</p>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-amber-50/80 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-2">
+              <p className="font-semibold text-amber-950">Data Preservation Guarantee:</p>
+              <p>• Your encrypted Amazon SP-API credentials, client secrets, and refresh tokens will be securely purged from server memory.</p>
+              <p>• <strong>Historical records are preserved:</strong> All previously synchronized Amazon orders, products, and inventory history remain intact in your FlowSeller AI database for continuous accounting and reporting.</p>
+              <p>• You can reconnect at any time without duplicate records or data loss.</p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDisconnectModal(false)}
+                className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDisconnect}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold shadow-xs cursor-pointer"
+              >
+                Confirm Disconnect
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Connect Store Modal */}
       {showConnectModal && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
@@ -446,10 +573,120 @@ export const AmazonConnectionCard: React.FC = () => {
               </button>
             </div>
 
+            {/* Connection Mode Tabs */}
+            <div className="flex border-b border-gray-200 bg-gray-50/80 p-1 rounded-lg text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setConnectTab('manual')}
+                className={`flex-1 py-1.5 rounded text-center transition-all cursor-pointer ${
+                  connectTab === 'manual'
+                    ? 'bg-white text-indigo-600 shadow-2xs'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                Direct Credentials
+              </button>
+              <button
+                type="button"
+                onClick={() => setConnectTab('oauth')}
+                className={`flex-1 py-1.5 rounded text-center transition-all cursor-pointer ${
+                  connectTab === 'oauth'
+                    ? 'bg-white text-indigo-600 shadow-2xs'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                OAuth 2.0 Consent
+              </button>
+              <button
+                type="button"
+                onClick={() => setConnectTab('demo')}
+                className={`flex-1 py-1.5 rounded text-center transition-all cursor-pointer ${
+                  connectTab === 'demo'
+                    ? 'bg-white text-amber-700 shadow-2xs'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                Demo Test Mode
+              </button>
+            </div>
+
             {connectError && (
               <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                 <span>{connectError}</span>
+              </div>
+            )}
+
+            {/* OAuth Tab Panel */}
+            {connectTab === 'oauth' && (
+              <div className="p-4 bg-indigo-50/60 border border-indigo-100 rounded-xl space-y-3 text-xs">
+                <div className="flex items-center gap-2">
+                  <ExternalLink className="w-4 h-4 text-indigo-600" />
+                  <span className="font-bold text-indigo-950">Amazon Appstore 1-Click Authorization</span>
+                </div>
+                <p className="text-gray-600 leading-relaxed">
+                  Generate an official CSRF-protected authorization link for your published or draft Seller Central SP-API App. Clicking will redirect you to Seller Central to review permissions and authorize FlowSeller AI.
+                </p>
+
+                {authUrlData ? (
+                  <div className="space-y-2 pt-1">
+                    <div className="p-2.5 bg-white border border-indigo-200 rounded-lg font-mono text-[11px] break-all text-indigo-900">
+                      {authUrlData.url}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={authUrlData.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FF9900] hover:bg-[#e88b00] text-gray-900 font-bold rounded-lg transition-colors cursor-pointer text-xs"
+                      >
+                        <span>Open Amazon Consent Screen</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                      <span className="text-[11px] text-gray-500">CSRF state nonce active</span>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleGetAuthUrl}
+                    disabled={authUrlLoading}
+                    className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg shadow-2xs transition-colors cursor-pointer text-xs flex items-center gap-1.5"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${authUrlLoading ? 'animate-spin' : ''}`} />
+                    <span>{authUrlLoading ? 'Generating Consent Link...' : 'Generate Amazon Authorization URL'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Demo Mode Tab Panel */}
+            {connectTab === 'demo' && (
+              <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-xl space-y-3 text-xs">
+                <div className="flex items-center gap-2">
+                  <FlaskConical className="w-4 h-4 text-amber-700" />
+                  <span className="font-bold text-amber-950">Pre-fill Demo Mode Credentials</span>
+                </div>
+                <p className="text-amber-900 leading-relaxed">
+                  Ideal for testing FlowSeller AI's multi-channel dashboard, inventory alerts, and order management before your Amazon Seller Central Developer Profile is fully approved.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConnectForm({
+                      sellerId: 'APEX_AMZ_IN_981',
+                      marketplaceId: 'A21TJRUUN4KGV',
+                      region: 'fe',
+                      clientId: 'amzn1.application-oa2-client.demo-id-9812',
+                      clientSecret: 'amzn1.oa2-cs.v1.demo-secret-key-44120',
+                      refreshToken: 'Atzr|IwEBI_demo_sample_refresh_token_spapi',
+                    });
+                    setConnectTab('manual');
+                  }}
+                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg shadow-2xs transition-colors cursor-pointer text-xs"
+                >
+                  Load Demo Credentials into Form
+                </button>
               </div>
             )}
 

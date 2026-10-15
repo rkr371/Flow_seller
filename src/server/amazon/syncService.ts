@@ -12,6 +12,8 @@ import { storage } from '../storage.ts';
 class AmazonSyncService {
   // In-memory credential store (keyed by userId)
   private credentialsMap = new Map<string, StoredAmazonCredentials>();
+  // Active sync job locks to prevent overlapping syncs per seller
+  private activeSyncLocks = new Set<string>();
 
   constructor() {
     this.initDefaultDemoConnection();
@@ -28,6 +30,7 @@ class AmazonSyncService {
       encryptedClientSecret: encryptCredential('amzn1.oa2-cs.v1.demo-secret-key-44120'),
       encryptedRefreshToken: encryptCredential('Atzr|IwEBI...demo_refresh_token_amazon_spapi'),
       status: 'Connected',
+      isDemoMode: true,
       lastSyncTime: 'Today at 02:30 PM',
       lastSyncStatus: 'success',
       syncedOrdersCount: 52,
@@ -52,14 +55,24 @@ class AmazonSyncService {
     syncedOrdersCount?: number;
     syncedInventoryCount?: number;
     syncedProductsCount?: number;
+    isDemoMode?: boolean;
+    isSyncing?: boolean;
+    missingConfig?: string[];
   }> {
     const creds = this.credentialsMap.get(userId);
-    if (!creds) {
-      return { status: 'Not Connected' };
+    const isCurrentlySyncing = this.activeSyncLocks.has(userId);
+
+    if (!creds || creds.status === 'Not Connected') {
+      return {
+        status: 'Not Connected',
+        isSyncing: false,
+        isDemoMode: false,
+        missingConfig: ['LWA Client ID', 'LWA Client Secret', 'LWA Refresh Token', 'Seller ID'],
+      };
     }
 
     return {
-      status: creds.status,
+      status: isCurrentlySyncing ? 'Syncing' : creds.status,
       sellerId: creds.sellerId,
       marketplaceId: creds.marketplaceId,
       region: creds.region,
@@ -69,6 +82,8 @@ class AmazonSyncService {
       syncedOrdersCount: creds.syncedOrdersCount,
       syncedInventoryCount: creds.syncedInventoryCount,
       syncedProductsCount: creds.syncedProductsCount,
+      isDemoMode: creds.isDemoMode ?? false,
+      isSyncing: isCurrentlySyncing,
     };
   }
 
@@ -84,11 +99,18 @@ class AmazonSyncService {
       clientId: string;
       clientSecret: string;
       refreshToken: string;
+      isDemoMode?: boolean;
     }
   ): Promise<void> {
     if (!data.sellerId || !data.clientId || !data.clientSecret || !data.refreshToken) {
       throw new Error('All Amazon SP-API configuration credentials are required.');
     }
+
+    const isDemo = data.isDemoMode ?? (
+      data.clientId.includes('demo') ||
+      data.clientSecret.includes('demo') ||
+      data.refreshToken.includes('demo')
+    );
 
     const creds: StoredAmazonCredentials = {
       userId,
@@ -99,6 +121,7 @@ class AmazonSyncService {
       encryptedClientSecret: encryptCredential(data.clientSecret.trim()),
       encryptedRefreshToken: encryptCredential(data.refreshToken.trim()),
       status: 'Connected',
+      isDemoMode: isDemo,
       lastSyncTime: 'Never synced',
       syncedOrdersCount: 0,
       syncedInventoryCount: 0,
@@ -164,6 +187,21 @@ class AmazonSyncService {
       throw new Error('Store is not connected. Please configure Amazon credentials first.');
     }
 
+    // Overlap prevention: Ensure only one sync job runs per seller at a time
+    if (this.activeSyncLocks.has(userId)) {
+      return {
+        status: 'in_progress',
+        isDemoMode: creds.isDemoMode,
+        message: 'Synchronization is already in progress for this seller. Please allow the current job to finish.',
+        importedOrders: 0,
+        importedInventory: 0,
+        importedProducts: 0,
+        timestamp: new Date().toISOString(),
+        executionTimeMs: 0,
+      };
+    }
+
+    this.activeSyncLocks.add(userId);
     creds.status = 'Syncing';
     const startTime = Date.now();
     const errors: string[] = [];
@@ -173,6 +211,23 @@ class AmazonSyncService {
     let importedProducts = 0;
 
     try {
+      // Demo Mode Handling: Do not make live SP-API calls or invent fake data
+      if (creds.isDemoMode && !mockDataOverride) {
+        creds.status = 'Connected';
+        creds.lastSyncTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+        creds.lastSyncStatus = 'success';
+        return {
+          status: 'success',
+          isDemoMode: true,
+          message: 'Demo mode synchronization validated. Live Amazon SP-API calls require configured developer credentials.',
+          importedOrders: 0,
+          importedInventory: 0,
+          importedProducts: 0,
+          timestamp: new Date().toISOString(),
+          executionTimeMs: Date.now() - startTime,
+        };
+      }
+
       let ordersToProcess: AmazonOrder[] = [];
       let inventoryToProcess: AmazonInventorySummary[] = [];
 
@@ -182,19 +237,38 @@ class AmazonSyncService {
       } else {
         const client = this.getClientForUser(userId);
 
-        // 1. Fetch Orders (Past 30 days)
+        // 1. Fetch Orders (Incremental Sync with NextToken Pagination)
         try {
           const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-          const { orders } = await client.getOrders([creds.marketplaceId], thirtyDaysAgo);
-          ordersToProcess = orders;
+          const createdAfter = creds.lastSyncTimestamp || thirtyDaysAgo;
+          let currentOrderToken: string | undefined = undefined;
+          let orderPages = 0;
+
+          do {
+            const pageResult = await client.getOrders([creds.marketplaceId], createdAfter, currentOrderToken);
+            if (pageResult.orders && pageResult.orders.length > 0) {
+              ordersToProcess.push(...pageResult.orders);
+            }
+            currentOrderToken = pageResult.nextToken;
+            orderPages++;
+          } while (currentOrderToken && orderPages < 3);
         } catch (err: any) {
           errors.push(`Orders fetch error: ${err.message}`);
         }
 
-        // 2. Fetch Inventory Summaries
+        // 2. Fetch Inventory Summaries (with NextToken Pagination)
         try {
-          const { inventory } = await client.getInventorySummaries([creds.marketplaceId]);
-          inventoryToProcess = inventory;
+          let currentInvToken: string | undefined = undefined;
+          let invPages = 0;
+
+          do {
+            const invPageResult = await client.getInventorySummaries([creds.marketplaceId], currentInvToken);
+            if (invPageResult.inventory && invPageResult.inventory.length > 0) {
+              inventoryToProcess.push(...invPageResult.inventory);
+            }
+            currentInvToken = invPageResult.nextToken;
+            invPages++;
+          } while (currentInvToken && invPages < 3);
         } catch (err: any) {
           errors.push(`Inventory fetch error: ${err.message}`);
         }
@@ -310,12 +384,15 @@ class AmazonSyncService {
       creds.syncedInventoryCount = (creds.syncedInventoryCount || 0) + importedInventory;
       creds.syncedProductsCount = (creds.syncedProductsCount || 0) + importedProducts;
 
+      creds.lastSyncTimestamp = new Date().toISOString();
+
       return {
         status: errors.length === 0 || importedOrders > 0 || importedInventory > 0 ? 'success' : 'failed',
         importedOrders,
         importedInventory,
         importedProducts,
         timestamp: new Date().toISOString(),
+        isDemoMode: creds.isDemoMode,
         errors: errors.length > 0 ? errors : undefined,
         executionTimeMs,
       };
@@ -330,9 +407,12 @@ class AmazonSyncService {
         importedInventory: 0,
         importedProducts: 0,
         timestamp: new Date().toISOString(),
+        isDemoMode: creds.isDemoMode,
         errors: [fatalError.message],
         executionTimeMs: Date.now() - startTime,
       };
+    } finally {
+      this.activeSyncLocks.delete(userId);
     }
   }
 

@@ -275,6 +275,105 @@ export async function runAmazonTestSuite(): Promise<TestSuiteReport> {
     });
   }
 
+  // ----------------------------------------------------
+  // Test 7: Cross-Seller Data Isolation
+  // ----------------------------------------------------
+  const t7Start = Date.now();
+  try {
+    const sellerA = `seller_a_${Date.now()}`;
+    const sellerB = `seller_b_${Date.now()}`;
+
+    // Connect seller A
+    await amazonSyncService.connectStore(sellerA, {
+      sellerId: 'AMZ_STORE_SELLER_A',
+      marketplaceId: 'A21TJRUUN4KGV',
+      region: 'fe',
+      clientId: 'client_id_a',
+      clientSecret: 'client_secret_a',
+      refreshToken: 'refresh_token_a',
+    });
+
+    // Check seller B's status
+    const statusB = await amazonSyncService.getConnectionStatus(sellerB);
+    const isolated = statusB.status === 'Not Connected' && statusB.sellerId === undefined;
+
+    results.push({
+      id: 'seller_isolation',
+      name: '7. Cross-Seller Data Isolation',
+      description: 'Verifies that Seller A credentials and sync jobs are strictly isolated from Seller B.',
+      passed: isolated,
+      durationMs: Date.now() - t7Start,
+      details: 'Seller B cannot access or infer Seller A credentials or sync status.',
+    });
+  } catch (err: any) {
+    results.push({
+      id: 'seller_isolation',
+      name: '7. Cross-Seller Data Isolation',
+      description: 'Verifies that Seller A credentials and sync jobs are strictly isolated from Seller B.',
+      passed: false,
+      durationMs: Date.now() - t7Start,
+      details: err.message,
+    });
+  }
+
+  // ----------------------------------------------------
+  // Test 8: Safe Disconnect & Data Retention
+  // ----------------------------------------------------
+  const t8Start = Date.now();
+  try {
+    const testDisconnectUser = `disc_user_${Date.now()}`;
+    await amazonSyncService.connectStore(testDisconnectUser, {
+      sellerId: 'TEST_AMZ_DISC',
+      marketplaceId: 'A21TJRUUN4KGV',
+      region: 'fe',
+      clientId: 'amzn1.application-oa2-client.disc',
+      clientSecret: 'amzn1.oa2-cs.v1.disc',
+      refreshToken: 'Atzr|test_disc_refresh_token',
+    });
+
+    // Seed one order for this seller
+    await storage.createOrder(testDisconnectUser, {
+      orderId: 'DISC-ORD-999',
+      product: 'Retained Historical Product',
+      marketplace: 'Amazon',
+      customer: 'Retained Customer',
+      customerEmail: 'customer@retained.com',
+      amount: '₹2,499',
+      numericAmount: 2499,
+      date: '12 Oct 2026',
+      status: 'Delivered',
+      shippingAddress: 'Bengaluru, India',
+      quantity: 1,
+    });
+
+    // Disconnect store
+    await amazonSyncService.disconnectStore(testDisconnectUser);
+    const postDisconnectStatus = await amazonSyncService.getConnectionStatus(testDisconnectUser);
+    const retainedOrders = await storage.getOrders(testDisconnectUser);
+
+    const safeDisconnectPassed =
+      postDisconnectStatus.status === 'Disconnected' &&
+      retainedOrders.some((o) => o.orderId === 'DISC-ORD-999');
+
+    results.push({
+      id: 'safe_disconnect',
+      name: '8. Safe Disconnect & Historical Data Retention',
+      description: 'Verifies credentials are purged on disconnect while previously imported records remain intact in database.',
+      passed: safeDisconnectPassed,
+      durationMs: Date.now() - t8Start,
+      details: `Status set to Disconnected; ${retainedOrders.length} historical order records preserved.`,
+    });
+  } catch (err: any) {
+    results.push({
+      id: 'safe_disconnect',
+      name: '8. Safe Disconnect & Historical Data Retention',
+      description: 'Verifies credentials are purged on disconnect while previously imported records remain intact in database.',
+      passed: false,
+      durationMs: Date.now() - t8Start,
+      details: err.message,
+    });
+  }
+
   const passedTests = results.filter((r) => r.passed).length;
   return {
     timestamp: new Date().toISOString(),

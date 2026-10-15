@@ -143,8 +143,35 @@ class Storage {
       updatedAt: new Date().toISOString(),
     };
     this.sellerProfiles.set(demoUserId, defaultProfile);
-
     this.seedDemoDataForUser(demoUserId);
+
+    // Also seed user account for the owner rkr24112008@gmail.com
+    const ownerUserId = 'usr_seller_rkr24112008';
+    const ownerEmail = 'rkr24112008@gmail.com';
+    const ownerPasswordHash = hashPassword('demo12345');
+
+    const ownerUser: DbUser = {
+      id: ownerUserId,
+      email: ownerEmail,
+      passwordHash: ownerPasswordHash,
+      displayName: 'RKR Seller',
+      createdAt: new Date().toISOString(),
+    };
+    this.users.set(ownerUser.id, ownerUser);
+
+    const ownerProfile: DbSellerProfile = {
+      userId: ownerUserId,
+      name: 'RKR Seller',
+      storeName: 'FlowSeller Retailers India',
+      email: ownerEmail,
+      phone: '+91 98765 43210',
+      tier: 'Multi-Channel Pro',
+      gstin: '29AAAAA0000A1Z5',
+      currency: 'INR (₹)',
+      updatedAt: new Date().toISOString(),
+    };
+    this.sellerProfiles.set(ownerUserId, ownerProfile);
+    this.seedDemoDataForUser(ownerUserId);
   }
 
   public seedDemoDataForUser(userId: string) {
@@ -618,6 +645,17 @@ class Storage {
       }
     }
     return null;
+  }
+
+  public async resetPassword(email: string, newPasswordHash: string): Promise<boolean> {
+    const normalized = email.toLowerCase().trim();
+    for (const user of this.users.values()) {
+      if (user.email.toLowerCase() === normalized) {
+        user.passwordHash = newPasswordHash;
+        return true;
+      }
+    }
+    return false;
   }
 
   public async getUserById(id: string): Promise<DbUser | null> {

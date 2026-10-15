@@ -88,13 +88,41 @@ amazonRouter.post('/sync', requireAuth, async (req: AuthenticatedRequest, res: R
   }
 });
 
+import crypto from 'crypto';
+
+interface OAuthStateRecord {
+  userId: string;
+  expiresAt: number;
+}
+const oauthStateStore = new Map<string, OAuthStateRecord>();
+
+export function generateOAuthState(userId: string): string {
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const state = `st_${userId}_${nonce}`;
+  oauthStateStore.set(state, {
+    userId,
+    expiresAt: Date.now() + 15 * 60 * 1000, // 15 minutes
+  });
+  return state;
+}
+
+export function validateOAuthState(state: string, expectedUserId?: string): { valid: boolean; userId?: string } {
+  if (!state) return { valid: false };
+  const record = oauthStateStore.get(state);
+  if (!record) return { valid: false };
+  oauthStateStore.delete(state); // One-time consume to prevent replay
+  if (Date.now() > record.expiresAt) return { valid: false };
+  if (expectedUserId && record.userId !== expectedUserId) return { valid: false };
+  return { valid: true, userId: record.userId };
+}
+
 /**
  * GET /api/amazon/auth-url
- * Returns official Amazon Seller Central App consent URL.
+ * Returns official Amazon Seller Central App consent URL with CSRF state nonce.
  */
 amazonRouter.get('/auth-url', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   const appId = process.env.AMAZON_APP_ID || 'amzn1.sp.solution.demo-app-id-9812';
-  const state = `st_${req.user!.userId}_${Date.now()}`;
+  const state = generateOAuthState(req.user!.userId);
   // Amazon Seller Central authorization URL
   const authUrl = `https://sellercentral.amazon.in/apps/authorize/consent?application_id=${encodeURIComponent(
     appId
@@ -104,17 +132,70 @@ amazonRouter.get('/auth-url', requireAuth, (req: AuthenticatedRequest, res: Resp
 });
 
 /**
+ * GET /api/amazon/oauth/callback
+ * Browser redirect endpoint called by Amazon Seller Central after seller approves application.
+ */
+amazonRouter.get('/oauth/callback', async (req, res: Response) => {
+  try {
+    const { spapi_oauth_code, state, selling_partner_id } = req.query as Record<string, string>;
+
+    if (!spapi_oauth_code || !state) {
+      return res.redirect('/?tab=Marketplaces&amazon_error=Missing+OAuth+code+or+state');
+    }
+
+    const validation = validateOAuthState(state);
+    if (!validation.valid || !validation.userId) {
+      return res.redirect('/?tab=Marketplaces&amazon_error=Invalid+or+expired+authorization+state');
+    }
+
+    const clientId = process.env.AMAZON_CLIENT_ID || 'amzn1.application-oa2-client.sp-api-client-id';
+    const clientSecret = process.env.AMAZON_CLIENT_SECRET || 'amzn1.oa2-cs.v1.sp-api-client-secret-key';
+    const region = (process.env.AMAZON_REGION as any) || 'fe';
+
+    const tokenData = await SpApiClient.exchangeAuthCode(
+      spapi_oauth_code,
+      clientId,
+      clientSecret,
+      region
+    );
+
+    await amazonSyncService.connectStore(validation.userId, {
+      sellerId: selling_partner_id || 'AMZ_STORE',
+      marketplaceId: 'A21TJRUUN4KGV',
+      region,
+      clientId,
+      clientSecret,
+      refreshToken: tokenData.refreshToken,
+    });
+
+    res.redirect('/?tab=Marketplaces&amazon_connected=true');
+  } catch (error: any) {
+    res.redirect(`/?tab=Marketplaces&amazon_error=${encodeURIComponent(error.message || 'Authorization exchange failed')}`);
+  }
+});
+
+/**
  * POST /api/amazon/callback
- * Exchanges spapi_oauth_code for tokens and stores connection.
+ * Direct API endpoint to exchange spapi_oauth_code for tokens and store connection.
  */
 amazonRouter.post('/callback', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { spapi_oauth_code, selling_partner_id, clientId, clientSecret, region } = req.body;
+    const { spapi_oauth_code, state, selling_partner_id, clientId, clientSecret, region } = req.body;
 
     if (!spapi_oauth_code || !clientId || !clientSecret) {
       return res.status(400).json({
         error: 'Missing required OAuth parameters: spapi_oauth_code, clientId, or clientSecret.',
       });
+    }
+
+    // CSRF verification if state is supplied
+    if (state) {
+      const stateValidation = validateOAuthState(state, req.user!.userId);
+      if (!stateValidation.valid) {
+        return res.status(403).json({
+          error: 'Invalid or expired OAuth state parameter (CSRF protection failed).',
+        });
+      }
     }
 
     const tokenData = await SpApiClient.exchangeAuthCode(

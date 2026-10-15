@@ -139,47 +139,47 @@ export const AiAssistantView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 max-w-4xl mx-auto flex flex-col h-[calc(100vh-8.5rem)] min-h-[550px]">
+    <div className="space-y-3 sm:space-y-4 max-w-4xl mx-auto flex flex-col h-[calc(100vh-13rem)] sm:h-[calc(100vh-10rem)] lg:h-[calc(100vh-8.5rem)] min-h-[460px]">
       {/* 1. Header */}
-      <div className="bg-white border border-gray-200 rounded-xl p-4 sm:p-5 shadow-xs flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shadow-xs">
-            <Sparkles className="w-5 h-5" />
+      <div className="bg-white border border-gray-200 rounded-xl p-3.5 sm:p-5 shadow-xs flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shadow-xs shrink-0">
+            <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-gray-900">
-                FlowSeller AI Assistant
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+              <h1 className="text-sm sm:text-lg font-bold tracking-tight text-gray-900 truncate">
+                FlowSeller AI
               </h1>
-              <span className="text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold px-2 py-0.5 rounded-full flex items-center gap-1">
+              <span className="text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                 Gemini 3.8 Flash
               </span>
             </div>
-            <p className="text-xs text-gray-500">
+            <p className="text-[11px] sm:text-xs text-gray-500 truncate hidden xs:block">
               Executive business insights grounded in verified database calculations
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={handleRunDiagnostics}
-            className="text-xs text-indigo-700 hover:text-indigo-800 bg-indigo-50/80 hover:bg-indigo-100/80 border border-indigo-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer font-medium"
+            className="text-xs text-indigo-700 hover:text-indigo-800 bg-indigo-50/80 hover:bg-indigo-100/80 border border-indigo-200 p-2 sm:px-3 sm:py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer font-medium min-h-[38px]"
             title="Verify security & calculation tests"
           >
-            <ShieldCheck className="w-3.5 h-3.5" />
+            <ShieldCheck className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             <span className="hidden sm:inline">Verify Isolation & Math</span>
           </button>
 
           <button
             type="button"
             onClick={handleClearChat}
-            className="text-xs text-gray-500 hover:text-gray-800 bg-gray-50 hover:bg-gray-100 border border-gray-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="text-xs text-gray-500 hover:text-gray-800 bg-gray-50 hover:bg-gray-100 border border-gray-200 p-2 sm:px-3 sm:py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer min-h-[38px]"
             title="Reset conversation"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             <span className="hidden sm:inline">Clear Chat</span>
           </button>
         </div>

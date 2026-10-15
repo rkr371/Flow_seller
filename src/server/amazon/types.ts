@@ -56,6 +56,8 @@ export interface StoredAmazonCredentials {
   syncedOrdersCount?: number;
   syncedInventoryCount?: number;
   syncedProductsCount?: number;
+  isDemoMode?: boolean;
+  lastSyncTimestamp?: string;
   updatedAt: string;
 }
 
@@ -135,11 +137,13 @@ export interface AmazonCatalogItem {
 }
 
 export interface SyncResult {
-  status: 'success' | 'failed';
+  status: 'success' | 'failed' | 'in_progress';
   importedOrders: number;
   importedInventory: number;
   importedProducts: number;
   timestamp: string;
+  isDemoMode?: boolean;
+  message?: string;
   errors?: string[];
   executionTimeMs: number;
 }

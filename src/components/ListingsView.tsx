@@ -369,9 +369,10 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
         </div>
       )}
 
-      {/* Listings Table */}
+      {/* Listings Container: Desktop Table (md+) and Mobile Cards (phone) */}
       <div className="bg-white border border-gray-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Desktop / Laptop PC Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-semibold text-xs uppercase tracking-wider">
@@ -432,6 +433,56 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
               ))}
             </tbody>
           </table>
+        </div>
+
+        {/* Mobile Phone Screen Card View (<md) */}
+        <div className="md:hidden divide-y divide-gray-100">
+          {filteredListings.map((listing) => (
+            <div
+              key={listing.id}
+              onClick={() => setSelectedListing(listing)}
+              className="p-4 hover:bg-gray-50 transition-colors cursor-pointer space-y-2.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="font-mono text-xs font-bold text-gray-900 block">
+                    {listing.sku}
+                  </span>
+                  <div className="text-xs font-semibold text-gray-900 line-clamp-2 mt-0.5">
+                    {listing.productName}
+                  </div>
+                </div>
+                <div>{getOverallStatusBadge(listing.overallStatus)}</div>
+              </div>
+
+              <div className="flex items-center justify-between text-xs text-gray-600">
+                <span className="font-bold text-gray-900 text-sm">{listing.price}</span>
+                <span className="text-[11px] text-gray-500 font-medium">
+                  Available: {listing.availableStock} units
+                </span>
+              </div>
+
+              {/* Marketplace badges row */}
+              <div className="grid grid-cols-4 gap-1 pt-2 border-t border-gray-100 text-[10px] text-center">
+                <div className="bg-gray-50 rounded p-1 border border-gray-200/60">
+                  <span className="text-gray-400 block text-[9px]">AMZ</span>
+                  {getChannelBadge(listing.amazonStatus)}
+                </div>
+                <div className="bg-gray-50 rounded p-1 border border-gray-200/60">
+                  <span className="text-gray-400 block text-[9px]">FK</span>
+                  {getChannelBadge(listing.flipkartStatus)}
+                </div>
+                <div className="bg-gray-50 rounded p-1 border border-gray-200/60">
+                  <span className="text-gray-400 block text-[9px]">MSH</span>
+                  {getChannelBadge(listing.meeshoStatus)}
+                </div>
+                <div className="bg-gray-50 rounded p-1 border border-gray-200/60">
+                  <span className="text-gray-400 block text-[9px]">SHOP</span>
+                  {getChannelBadge(listing.shopifyStatus)}
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
 
         {filteredListings.length === 0 && (

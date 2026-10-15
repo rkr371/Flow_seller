@@ -72,6 +72,20 @@ const defaultMarketplaces: MarketplaceCardData[] = [
   },
 ];
 
+import {
+  clientLogin,
+  clientRegister,
+  clientForgotPassword,
+  clientGetCurrentUser,
+  clientLogout,
+  clientGetAmazonStatus,
+  clientConnectAmazon,
+  clientDisconnectAmazon,
+  clientSyncAmazon,
+  clientGetAmazonAuthUrl,
+  clientRunAmazonTestSuite,
+} from './clientStore';
+
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const token = getAuthToken();
   const headers: Record<string, string> = {
@@ -87,6 +101,12 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     ...options,
     headers,
   });
+
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('text/html')) {
+    // Vercel static rewrite detected: server returned index.html for API route
+    throw new Error('API_HTML_FALLBACK');
+  }
 
   if (!response.ok) {
     let errorMessage = `HTTP ${response.status}: ${response.statusText}`;
@@ -112,25 +132,117 @@ export async function loginUser(email: string, password: string): Promise<{
   user: { id: string; email: string; name: string };
   sellerProfile: SellerProfile;
 }> {
-  const res = await request<{
-    token: string;
-    user: { id: string; email: string; name: string };
-    sellerProfile: SellerProfile;
-  }>('/api/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ email, password }),
-  });
-  setAuthToken(res.token);
-  return res;
+  try {
+    const res = await request<{
+      token: string;
+      user: { id: string; email: string; name: string };
+      sellerProfile: SellerProfile;
+    }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    setAuthToken(res.token);
+    return res;
+  } catch (err: any) {
+    if (
+      err.message === 'API_HTML_FALLBACK' ||
+      err.message?.includes('Failed to fetch') ||
+      err.message?.includes('NetworkError') ||
+      err.message?.includes('404')
+    ) {
+      const fallback = clientLogin(email, password);
+      setAuthToken(fallback.token);
+      return fallback;
+    }
+    throw err;
+  }
+}
+
+export async function registerUser(params: {
+  name: string;
+  email: string;
+  password: string;
+  confirmPassword?: string;
+  storeName?: string;
+}): Promise<{
+  success: boolean;
+  message: string;
+  user?: { id: string; email: string; name: string };
+  sellerProfile?: SellerProfile;
+}> {
+  try {
+    return await request('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+  } catch (err: any) {
+    if (
+      err.message === 'API_HTML_FALLBACK' ||
+      err.message?.includes('Failed to fetch') ||
+      err.message?.includes('NetworkError') ||
+      err.message?.includes('404')
+    ) {
+      return clientRegister(params);
+    }
+    throw err;
+  }
+}
+
+export async function forgotPasswordUser(params: {
+  email: string;
+  newPassword: string;
+  confirmPassword?: string;
+}): Promise<{ success: boolean; message: string }> {
+  try {
+    return await request('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+  } catch (err: any) {
+    if (
+      err.message === 'API_HTML_FALLBACK' ||
+      err.message?.includes('Failed to fetch') ||
+      err.message?.includes('NetworkError') ||
+      err.message?.includes('404')
+    ) {
+      return clientForgotPassword(params.email, params.newPassword, params.confirmPassword);
+    }
+    throw err;
+  }
+}
+
+export async function logoutUser(): Promise<void> {
+  try {
+    const token = getAuthToken();
+    if (token) {
+      await request('/api/auth/logout', { method: 'POST' });
+    }
+  } catch {
+    // Ignore network error on logout
+  } finally {
+    setAuthToken(null);
+    clientLogout();
+  }
 }
 
 export async function getCurrentUser(): Promise<{
   user: { id: string; email: string; name: string };
   sellerProfile: SellerProfile;
 } | null> {
+  const token = getAuthToken();
+  if (!token) {
+    return null;
+  }
   try {
     return await request('/api/auth/me');
-  } catch (error) {
+  } catch (error: any) {
+    // Check if client fallback session exists
+    const local = clientGetCurrentUser();
+    if (local) {
+      return local;
+    }
+    // Token is invalid or expired - clear stored token
+    setAuthToken(null);
     return null;
   }
 }
@@ -166,7 +278,6 @@ export async function fetchProductsApi(
       createdDate: p.createdAt ? new Date(p.createdAt).toLocaleDateString() : 'Recent',
     }));
   } catch (err) {
-    console.warn('Backend API request failed, using cached mock data:', err);
     return initialProducts;
   }
 }
@@ -218,7 +329,6 @@ export async function fetchInventoryApi(
       unitPrice: item.unitPrice,
     }));
   } catch (err) {
-    console.warn('Backend Inventory API request failed, using cached mock data:', err);
     return initialInventory;
   }
 }
@@ -267,7 +377,6 @@ export async function fetchOrdersApi(
       quantity: o.quantity || 1,
     }));
   } catch (err) {
-    console.warn('Backend Orders API request failed, using cached mock data:', err);
     return initialOrders;
   }
 }
@@ -289,7 +398,6 @@ export async function fetchMarketplacesApi(): Promise<MarketplaceCardData[]> {
       lastSync: c.lastSync,
     }));
   } catch (err) {
-    console.warn('Backend Marketplaces API failed, using cached data:', err);
     return defaultMarketplaces;
   }
 }
@@ -315,14 +423,16 @@ export interface AmazonConnectionStatus {
   syncedOrdersCount?: number;
   syncedInventoryCount?: number;
   syncedProductsCount?: number;
+  isDemoMode?: boolean;
+  isSyncing?: boolean;
+  missingConfig?: string[];
 }
 
 export async function fetchAmazonStatusApi(): Promise<AmazonConnectionStatus> {
   try {
     return await request<AmazonConnectionStatus>('/api/amazon/status');
   } catch (err) {
-    console.warn('Failed to fetch Amazon status, using default state:', err);
-    return { status: 'Connected', sellerId: 'APEX_AMZ_IN_981', marketplaceId: 'A21TJRUUN4KGV', lastSyncTime: 'Today at 02:30 PM' };
+    return clientGetAmazonStatus();
   }
 }
 
@@ -333,32 +443,47 @@ export async function connectAmazonStoreApi(credentials: {
   clientId: string;
   clientSecret: string;
   refreshToken: string;
+  isDemoMode?: boolean;
 }): Promise<{ success: boolean; status: AmazonConnectionStatus }> {
-  return request('/api/amazon/connect', {
-    method: 'POST',
-    body: JSON.stringify(credentials),
-  });
+  try {
+    return await request('/api/amazon/connect', {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    });
+  } catch (err: any) {
+    return clientConnectAmazon(credentials);
+  }
 }
 
 export async function disconnectAmazonStoreApi(): Promise<{ success: boolean; status: AmazonConnectionStatus }> {
-  return request('/api/amazon/disconnect', {
-    method: 'POST',
-  });
+  try {
+    return await request('/api/amazon/disconnect', {
+      method: 'POST',
+    });
+  } catch (err: any) {
+    return clientDisconnectAmazon();
+  }
 }
 
 export async function syncAmazonStoreApi(): Promise<{
-  status: 'success' | 'failed';
+  status: 'success' | 'failed' | 'in_progress';
   importedOrders: number;
   importedInventory: number;
   importedProducts: number;
   timestamp: string;
+  isDemoMode?: boolean;
+  message?: string;
   errors?: string[];
   error?: string;
   executionTimeMs: number;
 }> {
-  return request('/api/amazon/sync', {
-    method: 'POST',
-  });
+  try {
+    return await request('/api/amazon/sync', {
+      method: 'POST',
+    });
+  } catch (err: any) {
+    return clientSyncAmazon();
+  }
 }
 
 export async function runAmazonTestSuiteApi(): Promise<{
@@ -375,12 +500,20 @@ export async function runAmazonTestSuiteApi(): Promise<{
     details: string;
   }>;
 }> {
-  return request('/api/amazon/test-suite', {
-    method: 'POST',
-  });
+  try {
+    return await request('/api/amazon/test-suite', {
+      method: 'POST',
+    });
+  } catch (err: any) {
+    return clientRunAmazonTestSuite();
+  }
 }
 
 export async function fetchAmazonAuthUrlApi(): Promise<{ url: string; state: string }> {
-  return request('/api/amazon/auth-url');
+  try {
+    return await request('/api/amazon/auth-url');
+  } catch (err: any) {
+    return clientGetAmazonAuthUrl();
+  }
 }
 

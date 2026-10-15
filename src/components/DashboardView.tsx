@@ -251,20 +251,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* 2. 5 KPI CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 sm:gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         {/* Card 1: Total Sales */}
-        <div className="bg-white border border-gray-200 rounded-xl p-4 sm:p-5 shadow-xs">
+        <div className="bg-white border border-gray-200 rounded-xl p-3.5 sm:p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <span className="text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider">
               Total Sales
             </span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center border border-emerald-100">
-              <IndianRupee className="w-4 h-4" />
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center border border-emerald-100">
+              <IndianRupee className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-gray-900 tracking-tight">₹48,500</div>
-            <div className="flex items-center gap-1 mt-1 text-xs text-emerald-600 font-medium">
+          <div className="mt-2.5 sm:mt-3">
+            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">₹48,500</div>
+            <div className="flex items-center gap-1 mt-1 text-[11px] sm:text-xs text-emerald-600 font-medium">
               <ArrowUpRight className="w-3.5 h-3.5" />
               <span>+12.4%</span>
             </div>
@@ -272,18 +272,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Card 2: Orders */}
-        <div className="bg-white border border-gray-200 rounded-xl p-4 sm:p-5 shadow-xs">
+        <div className="bg-white border border-gray-200 rounded-xl p-3.5 sm:p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <span className="text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider">
               Orders
             </span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center border border-indigo-100">
-              <ShoppingCart className="w-4 h-4" />
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center border border-indigo-100">
+              <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-gray-900 tracking-tight">126</div>
-            <div className="flex items-center gap-1 mt-1 text-xs text-emerald-600 font-medium">
+          <div className="mt-2.5 sm:mt-3">
+            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">126</div>
+            <div className="flex items-center gap-1 mt-1 text-[11px] sm:text-xs text-emerald-600 font-medium">
               <ArrowUpRight className="w-3.5 h-3.5" />
               <span>+8.2%</span>
             </div>
@@ -291,18 +291,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Card 3: Products Sold */}
-        <div className="bg-white border border-gray-200 rounded-xl p-4 sm:p-5 shadow-xs">
+        <div className="bg-white border border-gray-200 rounded-xl p-3.5 sm:p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <span className="text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider">
               Products Sold
             </span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center border border-blue-100">
-              <Package className="w-4 h-4" />
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center border border-blue-100">
+              <Package className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-gray-900 tracking-tight">183</div>
-            <div className="flex items-center gap-1 mt-1 text-xs text-emerald-600 font-medium">
+          <div className="mt-2.5 sm:mt-3">
+            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">183</div>
+            <div className="flex items-center gap-1 mt-1 text-[11px] sm:text-xs text-emerald-600 font-medium">
               <ArrowUpRight className="w-3.5 h-3.5" />
               <span>+15.1%</span>
             </div>
@@ -310,18 +310,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Card 4: Returns */}
-        <div className="bg-white border border-gray-200 rounded-xl p-4 sm:p-5 shadow-xs">
+        <div className="bg-white border border-gray-200 rounded-xl p-3.5 sm:p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <span className="text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider">
               Returns
             </span>
-            <div className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 flex items-center justify-center border border-rose-100">
-              <RotateCcw className="w-4 h-4" />
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-rose-50 text-rose-700 flex items-center justify-center border border-rose-100">
+              <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-gray-900 tracking-tight">8</div>
-            <div className="flex items-center gap-1 mt-1 text-xs text-emerald-600 font-medium">
+          <div className="mt-2.5 sm:mt-3">
+            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">8</div>
+            <div className="flex items-center gap-1 mt-1 text-[11px] sm:text-xs text-emerald-600 font-medium">
               <ArrowDownRight className="w-3.5 h-3.5" />
               <span>-3.2%</span>
             </div>
@@ -331,19 +331,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {/* Card 5: Estimated Profit */}
         <div
           onClick={() => onNavigateToTab?.('Profit')}
-          className="bg-white border border-gray-200 rounded-xl p-4 sm:p-5 shadow-xs hover:border-violet-300 transition-colors cursor-pointer"
+          className="col-span-2 sm:col-span-1 lg:col-span-1 bg-white border border-gray-200 rounded-xl p-3.5 sm:p-5 shadow-xs hover:border-violet-300 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <span className="text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider">
               Estimated Profit
             </span>
-            <div className="w-8 h-8 rounded-lg bg-violet-50 text-violet-700 flex items-center justify-center border border-violet-100">
-              <TrendingUp className="w-4 h-4" />
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-violet-50 text-violet-700 flex items-center justify-center border border-violet-100">
+              <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-gray-900 tracking-tight">₹12,800</div>
-            <div className="flex items-center gap-1 mt-1 text-xs text-emerald-600 font-medium">
+          <div className="mt-2.5 sm:mt-3">
+            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">₹12,800</div>
+            <div className="flex items-center gap-1 mt-1 text-[11px] sm:text-xs text-emerald-600 font-medium">
               <ArrowUpRight className="w-3.5 h-3.5" />
               <span>+10.5%</span>
             </div>
@@ -630,7 +630,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Desktop / Tablet Table (sm+) */}
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-gray-200 text-gray-500 font-medium">
@@ -669,6 +670,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ))}
             </tbody>
           </table>
+        </div>
+
+        {/* Mobile Phone Cards (<sm) */}
+        <div className="sm:hidden divide-y divide-gray-100 -mx-1">
+          {filteredOrders.map((order) => (
+            <div key={order.orderId} className="py-3 space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-bold text-gray-900">{order.orderId}</span>
+                  <span
+                    className={`text-[10px] font-semibold px-1.5 py-0.2 rounded border ${getPlatformBadge(
+                      order.platform
+                    )}`}
+                  >
+                    {order.platform}
+                  </span>
+                </div>
+                <div>{getOrderStatusBadge(order.status)}</div>
+              </div>
+              <div className="text-xs text-gray-800 line-clamp-1 font-medium">{order.product}</div>
+              <div className="flex items-center justify-between text-xs text-gray-500">
+                <span className="text-[11px] text-gray-400">{order.date}</span>
+                <span className="font-bold text-gray-900 text-sm">{order.amount}</span>
+              </div>
+            </div>
+          ))}
         </div>
 
         {filteredOrders.length === 0 && (

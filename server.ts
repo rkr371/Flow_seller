@@ -2,28 +2,14 @@ import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { apiRouter } from './src/server/routes.ts';
+import { app } from './src/server/app.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
-  const app = express();
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
   const isProd = process.env.NODE_ENV === 'production';
-
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
-
-  // Security headers & basic CORS for safety
-  app.use((req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    next();
-  });
-
-  // Mount REST API endpoints
-  app.use('/api', apiRouter);
 
   if (!isProd) {
     // In development mode, mount Vite dev server as middleware

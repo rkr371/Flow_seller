@@ -370,10 +370,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNavigateToProfit
         </div>
       </div>
 
-      {/* KPI Overview Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* KPI Overview Cards: 2-col on phone, 4-col on desktop */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Sales Overview Card */}
-        <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-xs">
+        <div className="bg-white border border-gray-200 rounded-xl p-4 sm:p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">
               Sales Overview

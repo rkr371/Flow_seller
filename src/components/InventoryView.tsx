@@ -63,7 +63,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           setItems(data);
         }
       } catch (err) {
-        console.warn('Failed to load inventory from API:', err);
+        // Silently preserve state if network error occurs
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -339,9 +339,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         </div>
       )}
 
-      {/* Inventory Table */}
+      {/* Inventory Container: Desktop Table (md+) and Mobile Cards (phone) */}
       <div className="bg-white border border-gray-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Desktop / Laptop PC Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-semibold text-xs uppercase tracking-wider">
@@ -415,6 +416,62 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               ))}
             </tbody>
           </table>
+        </div>
+
+        {/* Mobile Phone Screen Card View (<md) */}
+        <div className="md:hidden divide-y divide-gray-100">
+          {filteredItems.map((item) => (
+            <div
+              key={item.id}
+              className="p-4 hover:bg-gray-50 transition-colors space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-xs font-bold text-gray-900">
+                  {item.sku}
+                </span>
+                <div>{getStatusBadge(item.status, item.available)}</div>
+              </div>
+
+              <div className="text-xs font-semibold text-gray-900 line-clamp-2 leading-relaxed">
+                {item.product}
+              </div>
+
+              {/* Stock breakdown bar */}
+              <div className="bg-gray-50 rounded-lg p-2.5 border border-gray-200 grid grid-cols-3 gap-2 text-center text-xs">
+                <div>
+                  <span className="text-[10px] text-gray-500 block">Total</span>
+                  <span className="font-bold text-gray-900">{item.totalStock}</span>
+                </div>
+                <div className="border-x border-gray-200">
+                  <span className="text-[10px] text-gray-500 block">Available</span>
+                  <span
+                    className={`font-bold ${
+                      item.available === 0
+                        ? 'text-rose-600'
+                        : item.available < 10
+                        ? 'text-amber-600'
+                        : 'text-emerald-600'
+                    }`}
+                  >
+                    {item.available}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-gray-500 block">Reserved</span>
+                  <span className="font-medium text-gray-600">{item.reserved}</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-xs text-gray-500 pt-0.5">
+                <span className="text-[11px] text-gray-500 bg-gray-100 px-2 py-0.5 rounded">
+                  {item.marketplace}
+                </span>
+                {item.category && (
+                  <span className="text-[11px] text-gray-400">{item.category}</span>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
 
         {/* Empty State */}

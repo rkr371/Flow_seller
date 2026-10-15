@@ -129,14 +129,14 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-gray-200">
-      <div className="px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 gap-4">
+      <div className="px-3 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between h-16 gap-2 sm:gap-4">
           {/* Left section: Mobile menu button & Brand */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="lg:hidden p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg focus:outline-none"
+              className="lg:hidden w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-gray-500 hover:text-gray-900 hover:bg-gray-100 rounded-lg focus:outline-none cursor-pointer"
               aria-label="Toggle navigation menu"
             >
               {isMobileMenuOpen ? (
@@ -146,15 +146,15 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </button>
 
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-gray-900 flex items-center justify-center text-white font-bold shadow-sm">
-                <Store className="w-4 h-4 text-indigo-400" />
+            <div className="flex items-center gap-2 sm:gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold shadow-xs shrink-0">
+                <Store className="w-4 h-4" />
               </div>
               <div className="flex items-baseline gap-1.5">
-                <span className="text-lg font-bold tracking-tight text-gray-900">
+                <span className="text-sm sm:text-lg font-bold tracking-tight text-gray-900 truncate">
                   FlowSeller <span className="text-indigo-600">AI</span>
                 </span>
-                <span className="hidden sm:inline-block text-[11px] font-medium bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded border border-gray-200">
+                <span className="hidden md:inline-block text-[11px] font-medium bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded border border-gray-200">
                   Seller Hub
                 </span>
               </div>
@@ -162,10 +162,10 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* Center: Search Field */}
-          <div ref={searchContainerRef} className="flex-1 max-w-2xl mx-2 sm:mx-4 relative">
+          <div ref={searchContainerRef} className="flex-1 max-w-xl mx-1 sm:mx-4 relative">
             <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
-                <Search className="w-5 h-5" />
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+                <Search className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
               </div>
               <input
                 type="text"
@@ -176,8 +176,8 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 onFocus={() => setIsSearchFocused(true)}
                 onKeyDown={handleSearchKeyDown}
-                placeholder="Search orders, products, SKUs, or marketplaces..."
-                className="w-full pl-10 pr-12 py-2 sm:py-2.5 text-xs sm:text-sm bg-gray-50/90 border border-gray-200 rounded-xl text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all shadow-2xs"
+                placeholder="Search orders, products, SKUs..."
+                className="w-full pl-9 pr-10 py-2 sm:py-2.5 text-xs sm:text-sm bg-gray-50/90 border border-gray-200 rounded-xl text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all shadow-2xs"
               />
               {searchQuery && (
                 <button
@@ -410,7 +410,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               {/* Notification Popover */}
               {showNotifications && (
-                <div className="absolute right-0 mt-2 w-80 bg-white rounded-lg shadow-lg border border-gray-200 py-2 z-50 animate-in fade-in duration-150">
+                <div className="absolute right-0 mt-2 w-72 sm:w-80 max-w-[calc(100vw-2rem)] bg-white rounded-xl shadow-lg border border-gray-200 py-2 z-50 animate-in fade-in duration-150">
                   <div className="px-4 py-2 border-b border-gray-100 flex items-center justify-between">
                     <span className="text-xs font-semibold text-gray-900">Notifications</span>
                     <span className="text-[11px] text-indigo-600 font-medium">2 new</span>

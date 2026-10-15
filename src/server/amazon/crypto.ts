@@ -37,7 +37,6 @@ export function decryptCredential(cipherText: string): string {
     decrypted += decipher.final('utf8');
     return decrypted;
   } catch (error) {
-    console.error('Decryption failed for stored credential:', error);
     throw new Error('Failed to decrypt stored Amazon SP-API credentials');
   }
 }

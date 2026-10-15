@@ -50,7 +50,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           setOrders(data);
         }
       } catch (err) {
-        console.warn('Failed to load orders from API:', err);
+        // Silently preserve state if network error occurs
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -406,9 +406,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         </div>
       )}
 
-      {/* Orders Table */}
+      {/* Orders Container: Desktop Table (md+) and Mobile Cards (phone) */}
       <div className="bg-white border border-gray-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Desktop / Laptop PC Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-semibold text-xs uppercase tracking-wider">
@@ -477,6 +478,48 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               ))}
             </tbody>
           </table>
+        </div>
+
+        {/* Mobile Phone Screen Card View (<md) */}
+        <div className="md:hidden divide-y divide-gray-100">
+          {filteredOrders.map((order) => (
+            <div
+              key={order.id}
+              onClick={() => setActiveOrder(order)}
+              className="p-4 hover:bg-gray-50 active:bg-indigo-50/50 transition-colors cursor-pointer space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-bold text-gray-900">
+                    {order.orderId}
+                  </span>
+                  <span
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${getPlatformBadge(
+                      order.marketplace
+                    )}`}
+                  >
+                    {order.marketplace}
+                  </span>
+                </div>
+                <div>{getStatusBadge(order.status)}</div>
+              </div>
+
+              <div className="text-xs font-semibold text-gray-900 line-clamp-2 leading-relaxed">
+                {order.product}
+              </div>
+
+              <div className="flex items-center justify-between text-xs text-gray-500 pt-1">
+                <div className="flex flex-col">
+                  <span className="font-medium text-gray-800">{order.customer}</span>
+                  <span className="text-[11px] text-gray-400">{order.date}</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-sm font-bold text-gray-900 block">{order.amount}</span>
+                  <span className="text-[10px] text-indigo-600 font-medium">View details &rarr;</span>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
 
         {/* Empty State */}

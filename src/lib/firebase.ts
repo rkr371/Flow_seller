@@ -17,11 +17,9 @@ export const auth = getAuth(app);
 export async function testFirestoreConnection(): Promise<boolean> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-    console.log('Firestore connection verified successfully');
     return true;
   } catch (error: any) {
     if (error?.message?.includes('the client is offline')) {
-      console.warn('Firestore client is offline or network restricted:', error.message);
       return false;
     }
     // Document not existing is normal and still proves connection to server
