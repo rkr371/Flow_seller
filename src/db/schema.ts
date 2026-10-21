@@ -47,7 +47,10 @@ export const products = pgTable('products', {
     .notNull(),
   productId: text('product_id').notNull(),
   name: text('name').notNull(),
+  title: text('title'),
   sku: text('sku').notNull(),
+  barcode: text('barcode'),
+  brand: text('brand'),
   category: text('category').notNull(),
   price: text('price').notNull(), // Formatted e.g. '₹1,499'
   numericPrice: numeric('numeric_price', { precision: 10, scale: 2 }),
@@ -57,6 +60,11 @@ export const products = pgTable('products', {
   status: text('status').notNull().default('Active'),
   description: text('description'),
   imageUrl: text('image_url'),
+  images: text('images'), // JSON string array of URLs
+  weight: text('weight'), // in grams or kg
+  dimensions: text('dimensions'), // JSON string: { length, width, height, unit }
+  taxInfo: text('tax_info'), // JSON string: { hsnCode, gstRate }
+  variants: text('variants'), // JSON string array of variants
   createdAt: timestamp('created_at').defaultNow(),
   updatedAt: timestamp('updated_at').defaultNow(),
 });
@@ -180,6 +188,35 @@ export const notifications = pgTable('notifications', {
   createdAt: timestamp('created_at').defaultNow(),
 });
 
+// 11. Product Marketplace Listings Table
+export const productMarketplaceListings = pgTable('product_marketplace_listings', {
+  id: serial('id').primaryKey(),
+  sellerId: integer('seller_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  productId: integer('product_id')
+    .references(() => products.id, { onDelete: 'cascade' })
+    .notNull(),
+  marketplace: text('marketplace').notNull(), // amazon, flipkart, meesho, shopify
+  title: text('title').notNull(),
+  description: text('description'),
+  category: text('category'),
+  price: numeric('price', { precision: 10, scale: 2 }).notNull().default('0'),
+  formattedPrice: text('formatted_price'),
+  sku: text('sku').notNull(),
+  identifier: text('identifier'), // ASIN, FSN, Catalog ID, Handle
+  stock: integer('stock').notNull().default(0),
+  images: text('images'), // JSON string array of URLs
+  attributes: text('attributes'), // JSON string: marketplace specific attributes
+  status: text('status').notNull().default('Draft'), // Draft, Validating, Ready, Publishing, Published, Failed
+  validationErrors: text('validation_errors'), // JSON string array or details
+  externalId: text('external_id'),
+  lastSyncAt: timestamp('last_sync_at'),
+  publishedAt: timestamp('published_at'),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
 // Relations
 export const usersRelations = relations(users, ({ one, many }) => ({
   sellerProfile: one(sellerProfiles, {
@@ -187,12 +224,32 @@ export const usersRelations = relations(users, ({ one, many }) => ({
     references: [sellerProfiles.userId],
   }),
   products: many(products),
+  marketplaceListings: many(productMarketplaceListings),
   inventory: many(inventory),
   orders: many(orders),
   marketplaces: many(marketplaceConnections),
   salesRecords: many(salesRecords),
   businessExpenses: many(businessExpenses),
   notifications: many(notifications),
+}));
+
+export const productsRelations = relations(products, ({ one, many }) => ({
+  seller: one(users, {
+    fields: [products.sellerId],
+    references: [users.id],
+  }),
+  marketplaceListings: many(productMarketplaceListings),
+}));
+
+export const productMarketplaceListingsRelations = relations(productMarketplaceListings, ({ one }) => ({
+  seller: one(users, {
+    fields: [productMarketplaceListings.sellerId],
+    references: [users.id],
+  }),
+  product: one(products, {
+    fields: [productMarketplaceListings.productId],
+    references: [products.id],
+  }),
 }));
 
 export const ordersRelations = relations(orders, ({ one, many }) => ({

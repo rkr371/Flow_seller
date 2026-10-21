@@ -18,16 +18,19 @@ import {
   TrendingUp,
   Layers,
   KeyRound,
-  ArrowLeft
+  ArrowLeft,
+  Sparkles,
 } from 'lucide-react';
 import { loginUser, registerUser, forgotPasswordUser } from '../services/api';
 import { SellerProfile } from '../types';
+import { UtrajLogo } from './UtrajLogo';
 
 interface LoginPageProps {
   onLogin: (profile: SellerProfile) => void;
+  onReplayIntro?: () => void;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) => {
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot'>('login');
 
   // Login form state
@@ -268,17 +271,30 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
 
             {/* Top brand */}
             <div className="relative z-10">
-              <div className="flex items-center gap-2.5 mb-3">
-                <div className="w-10 h-10 rounded-xl bg-indigo-500 flex items-center justify-center text-white font-bold shadow-md">
-                  <Store className="w-5 h-5 text-white" />
+              <div className="flex items-center gap-3 mb-3">
+                <UtrajLogo variant="icon" size={40} glow />
+                <div>
+                  <span className="text-2xl font-black tracking-tight text-white font-['Montserrat',sans-serif]">
+                    UTRAJ <span className="text-[#FF6B35]">Seller Desk</span>
+                  </span>
+                  <div className="text-[11px] text-cyan-300 font-mono font-medium">
+                    All E-commerce Tools, One Desk
+                  </div>
                 </div>
-                <span className="text-2xl font-bold tracking-tight text-white">
-                  FlowSeller <span className="text-indigo-300">AI</span>
-                </span>
               </div>
               <p className="text-indigo-200 text-xs sm:text-sm leading-relaxed">
-                The centralized operational platform for multi-channel Indian e-commerce merchants.
+                Centralized multi-channel operations platform for Amazon, Flipkart, Meesho & Shopify merchants.
               </p>
+              {onReplayIntro && (
+                <button
+                  type="button"
+                  onClick={onReplayIntro}
+                  className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold backdrop-blur-md transition-all cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#FFD700]" />
+                  <span>Replay Animated Intro</span>
+                </button>
+              )}
             </div>
 
             {/* Middle Feature Highlights */}
@@ -328,17 +344,25 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
           <div className="lg:col-span-7 p-5 sm:p-8 lg:p-10 flex flex-col justify-center">
             {/* Mobile Header (Hidden on large screen where Left pane shows brand) */}
             <div className="lg:hidden text-center mb-6">
-              <div className="inline-flex items-center justify-center gap-2 mb-2">
-                <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white font-bold shadow-xs">
-                  <Store className="w-5 h-5 text-white" />
-                </div>
-                <span className="text-xl font-bold tracking-tight text-gray-900">
-                  FlowSeller <span className="text-indigo-600">AI</span>
+              <div className="inline-flex items-center justify-center gap-2 mb-1.5">
+                <UtrajLogo variant="icon" size={34} glow />
+                <span className="text-xl font-black tracking-tight text-gray-900 font-['Montserrat',sans-serif]">
+                  UTRAJ <span className="text-[#FF6B35]">Seller Desk</span>
                 </span>
               </div>
-              <p className="text-xs text-gray-500">
-                Unified e-commerce seller management platform
+              <p className="text-xs text-gray-500 font-medium">
+                All E-commerce Tools, One Desk
               </p>
+              {onReplayIntro && (
+                <button
+                  type="button"
+                  onClick={onReplayIntro}
+                  className="mt-2 text-xs font-semibold text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#FF6B35]" />
+                  <span>Watch Animated Intro</span>
+                </button>
+              )}
             </div>
 
             {/* Mode Switch Tabs */}

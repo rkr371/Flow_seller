@@ -1,4 +1,16 @@
 import { hashPassword } from './auth.ts';
+import { db } from '../db/index.ts';
+import {
+  users,
+  sellerProfiles,
+  products,
+  inventory,
+  orders,
+  marketplaceConnections,
+  notifications,
+  productMarketplaceListings,
+} from '../db/schema.ts';
+import { eq, and } from 'drizzle-orm';
 
 export interface DbUser {
   id: string;
@@ -25,17 +37,61 @@ export interface DbProduct {
   userId: string;
   productId: string;
   name: string;
+  title?: string;
   sku: string;
+  barcode?: string;
+  brand?: string;
   category: string;
   price: string;
   numericPrice: number;
   costPrice?: string;
   numericCostPrice?: number;
   stock: number;
-  status: 'Active' | 'Draft' | 'Out of Stock' | 'Archived';
+  status: 'Active' | 'Draft' | 'Low Stock' | 'Out of Stock' | 'Archived';
   rating?: number;
   channels?: string[];
   description?: string;
+  imageUrl?: string;
+  images?: string[];
+  weight?: string;
+  dimensions?: { length: number; width: number; height: number; unit: 'cm' | 'in' };
+  taxInfo?: { hsnCode?: string; gstRate?: number; taxInclusive?: boolean };
+  variants?: Array<{
+    id: string;
+    name: string;
+    sku: string;
+    price?: string;
+    numericPrice?: number;
+    stock: number;
+    size?: string;
+    color?: string;
+    material?: string;
+    barcode?: string;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DbMarketplaceListing {
+  id: string;
+  sellerId: string;
+  productId: string;
+  marketplace: 'Amazon' | 'Flipkart' | 'Meesho' | 'Shopify';
+  title: string;
+  description?: string;
+  category?: string;
+  price: string;
+  numericPrice: number;
+  sku: string;
+  identifier?: string;
+  stock: number;
+  images: string[];
+  attributes: Record<string, any>;
+  status: 'Draft' | 'Validating' | 'Ready' | 'Publishing' | 'Published' | 'Failed';
+  validationErrors?: string[];
+  externalId?: string;
+  lastSyncAt?: string;
+  publishedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -78,16 +134,50 @@ export interface DbOrder {
   updatedAt: string;
 }
 
+export type MarketplaceStatus =
+  | 'Not Connected'
+  | 'Connecting'
+  | 'Connected'
+  | 'Syncing'
+  | 'Sync Failed'
+  | 'Permission Required'
+  | 'Demo Mode';
+
 export interface DbMarketplaceConnection {
   id: string;
   userId: string;
   code: 'amazon' | 'flipkart' | 'meesho' | 'shopify';
   name: string;
-  status: 'Connected' | 'Demo Connected' | 'Disconnected' | 'Syncing';
+  status: MarketplaceStatus;
+  accountName?: string;
+  isDemoMode?: boolean;
   ordersCount: number;
   salesVolume: string;
+  numericSalesVolume?: number;
+  totalListings: number;
   activeListings: number;
+  pendingListings: number;
+  failedListings: number;
+  lowStockAlerts: number;
   lastSync: string;
+  lastSyncAt?: string;
+  lastSyncStatus?: 'success' | 'failed';
+  lastSyncError?: string;
+  permissions?: string[];
+  credentials?: Record<string, string>;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface DbMarketplaceLog {
+  id: string;
+  userId: string;
+  marketplace: 'amazon' | 'flipkart' | 'meesho' | 'shopify';
+  type: 'listing_created' | 'publish_attempt' | 'sync' | 'validation_error' | 'api_error' | 'inventory_update' | 'order_update';
+  description: string;
+  status: 'success' | 'warning' | 'error' | 'info';
+  timestamp: string;
+  details?: Record<string, any>;
 }
 
 export interface DbNotification {
@@ -112,6 +202,8 @@ class Storage {
   private orders = new Map<string, DbOrder>();
   private marketplaceConnections = new Map<string, DbMarketplaceConnection>();
   private notifications = new Map<string, DbNotification>();
+  private marketplaceListings = new Map<string, DbMarketplaceListing>();
+  private marketplaceLogs = new Map<string, DbMarketplaceLog>();
 
   constructor() {
     this.initDefaultSeller();
@@ -550,10 +642,20 @@ class Storage {
         code: 'amazon',
         name: 'Amazon India',
         status: 'Connected',
+        accountName: 'APEX_AMZ_IN_981',
+        isDemoMode: false,
         ordersCount: 58,
         salesVolume: '₹22,450',
+        numericSalesVolume: 22450,
+        totalListings: 14,
         activeListings: 12,
+        pendingListings: 2,
+        failedListings: 0,
+        lowStockAlerts: 1,
         lastSync: '2 mins ago',
+        lastSyncAt: new Date(Date.now() - 120000).toISOString(),
+        lastSyncStatus: 'success',
+        permissions: ['orders.read', 'catalog.write', 'inventory.sync', 'pricing.read'],
       },
       {
         id: `conn_${userId}_flipkart`,
@@ -561,10 +663,20 @@ class Storage {
         code: 'flipkart',
         name: 'Flipkart',
         status: 'Connected',
+        accountName: 'APEX_FK_BLR',
+        isDemoMode: true,
         ordersCount: 41,
         salesVolume: '₹15,800',
+        numericSalesVolume: 15800,
+        totalListings: 12,
         activeListings: 10,
+        pendingListings: 1,
+        failedListings: 1,
+        lowStockAlerts: 2,
         lastSync: '5 mins ago',
+        lastSyncAt: new Date(Date.now() - 300000).toISOString(),
+        lastSyncStatus: 'success',
+        permissions: ['seller.catalog', 'seller.orders', 'seller.inventory'],
       },
       {
         id: `conn_${userId}_meesho`,
@@ -572,10 +684,20 @@ class Storage {
         code: 'meesho',
         name: 'Meesho',
         status: 'Connected',
+        accountName: 'Supplier ID: 894120',
+        isDemoMode: true,
         ordersCount: 19,
         salesVolume: '₹5,750',
+        numericSalesVolume: 5750,
+        totalListings: 10,
         activeListings: 8,
+        pendingListings: 2,
+        failedListings: 0,
+        lowStockAlerts: 1,
         lastSync: '12 mins ago',
+        lastSyncAt: new Date(Date.now() - 720000).toISOString(),
+        lastSyncStatus: 'success',
+        permissions: ['catalog.upload', 'orders.read'],
       },
       {
         id: `conn_${userId}_shopify`,
@@ -583,14 +705,69 @@ class Storage {
         code: 'shopify',
         name: 'Shopify Store',
         status: 'Connected',
+        accountName: 'apex-retail-in.myshopify.com',
+        isDemoMode: true,
         ordersCount: 8,
         salesVolume: '₹4,500',
+        numericSalesVolume: 4500,
+        totalListings: 14,
         activeListings: 12,
+        pendingListings: 2,
+        failedListings: 0,
+        lowStockAlerts: 0,
         lastSync: '15 mins ago',
+        lastSyncAt: new Date(Date.now() - 900000).toISOString(),
+        lastSyncStatus: 'success',
+        permissions: ['read_products', 'write_products', 'read_orders'],
       },
     ];
 
     sampleConnections.forEach((conn) => this.marketplaceConnections.set(conn.id, conn));
+
+    // Seed Initial Marketplace Logs
+    const initialLogs: DbMarketplaceLog[] = [
+      {
+        id: `log_${userId}_1`,
+        userId,
+        marketplace: 'amazon',
+        type: 'sync',
+        description: 'Automated SP-API Catalog & Order Synchronization completed successfully.',
+        status: 'success',
+        timestamp: new Date(Date.now() - 120000).toISOString(),
+        details: { importedOrders: 2, updatedInventory: 4, executionTimeMs: 310 },
+      },
+      {
+        id: `log_${userId}_2`,
+        userId,
+        marketplace: 'amazon',
+        type: 'publish_attempt',
+        description: 'Listing SKU-EAR-001 published to Amazon marketplace (ASIN: B0BXGD6N3V).',
+        status: 'success',
+        timestamp: new Date(Date.now() - 3600000 * 2).toISOString(),
+        details: { asin: 'B0BXGD6N3V', sku: 'SKU-EAR-001', feedSubmissionId: 'amz_feed_88192' },
+      },
+      {
+        id: `log_${userId}_3`,
+        userId,
+        marketplace: 'flipkart',
+        type: 'validation_error',
+        description: 'Flipkart Listing Validation: FSN identifier format verification warning.',
+        status: 'warning',
+        timestamp: new Date(Date.now() - 3600000 * 4).toISOString(),
+        details: { sku: 'PB-CAB-002-FK', issue: 'Suggested FSN verification recommended prior to express delivery tag' },
+      },
+      {
+        id: `log_${userId}_4`,
+        userId,
+        marketplace: 'shopify',
+        type: 'inventory_update',
+        description: 'Inventory stock synchronized for 12 active Shopify storefront variants.',
+        status: 'success',
+        timestamp: new Date(Date.now() - 900000).toISOString(),
+        details: { variantsUpdated: 12, location: 'Primary Warehouse' },
+      },
+    ];
+    initialLogs.forEach((log) => this.marketplaceLogs.set(log.id, log));
 
     // 5. Notifications
     const sampleNotifs: DbNotification[] = [
@@ -634,11 +811,144 @@ class Storage {
     ];
 
     sampleNotifs.forEach((n) => this.notifications.set(n.id, n));
+
+    // Also persist demo dataset to Cloud SQL if empty
+    this.persistDemoDataToSql(userId, sampleProducts, sampleInventory, sampleOrders).catch(() => {});
+  }
+
+  private async persistDemoDataToSql(
+    userId: string,
+    sampleProducts: any[],
+    sampleInventory: any[],
+    sampleOrders: any[]
+  ) {
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (!sqlUserId) return;
+
+      const existingCount = await db.select().from(products).where(eq(products.sellerId, sqlUserId)).limit(1);
+      if (existingCount.length === 0) {
+        for (const p of sampleProducts) {
+          await db.insert(products).values({
+            sellerId: sqlUserId,
+            productId: p.productId,
+            name: p.name,
+            sku: p.sku,
+            category: p.category,
+            price: p.price,
+            numericPrice: String(p.numericPrice),
+            costPrice: p.costPrice,
+            numericCostPrice: p.numericCostPrice ? String(p.numericCostPrice) : null,
+            stock: p.stock,
+            status: p.status,
+            description: p.description,
+          });
+        }
+
+        for (const inv of sampleInventory) {
+          await db.insert(inventory).values({
+            sellerId: sqlUserId,
+            invId: inv.invId,
+            sku: inv.sku,
+            product: inv.product,
+            totalStock: inv.totalStock,
+            available: inv.available,
+            reserved: inv.reserved,
+            marketplace: inv.marketplace,
+            status: inv.status,
+            category: inv.category,
+            unitPrice: inv.unitPrice,
+          });
+        }
+
+        for (const ord of sampleOrders) {
+          await db.insert(orders).values({
+            sellerId: sqlUserId,
+            orderId: ord.orderId,
+            product: ord.product,
+            marketplace: ord.marketplace,
+            customer: ord.customer,
+            customerEmail: ord.customerEmail,
+            amount: ord.amount,
+            numericAmount: String(ord.numericAmount),
+            date: ord.date,
+            status: ord.status,
+            shippingAddress: ord.shippingAddress,
+            shippingCarrier: ord.shippingCarrier,
+            trackingNumber: ord.trackingNumber,
+            quantity: ord.quantity,
+          });
+        }
+      }
+    } catch (e) {
+      console.warn('SQL persistDemoDataToSql notice:', e);
+    }
+  }
+
+  // --- SQL User ID Resolution ---
+  public async getSqlUserId(userId: string): Promise<number | null> {
+    try {
+      const found = await db.select().from(users).where(eq(users.uid, userId)).limit(1);
+      if (found.length > 0) {
+        return found[0].id;
+      }
+      const memUser = this.users.get(userId);
+      if (memUser) {
+        const inserted = await db
+          .insert(users)
+          .values({
+            uid: memUser.id,
+            email: memUser.email,
+            displayName: memUser.displayName,
+            passwordHash: memUser.passwordHash,
+          })
+          .returning();
+        if (inserted.length > 0) {
+          const profile = this.sellerProfiles.get(userId);
+          if (profile) {
+            await db
+              .insert(sellerProfiles)
+              .values({
+                userId: inserted[0].id,
+                storeName: profile.storeName,
+                sellerName: profile.name,
+                email: profile.email,
+                phone: profile.phone || '+91 98765 43210',
+                gstin: profile.gstin || '29AAAAA0000A1Z5',
+                tier: profile.tier || 'Multi-Channel Pro',
+              })
+              .onConflictDoNothing();
+          }
+          return inserted[0].id;
+        }
+      }
+    } catch (e) {
+      console.warn('SQL getSqlUserId notice:', e);
+    }
+    return null;
   }
 
   // --- Users & Auth ---
   public async getUserByEmail(email: string): Promise<DbUser | null> {
     const normalized = email.toLowerCase().trim();
+    try {
+      const found = await db.select().from(users).where(eq(users.email, normalized)).limit(1);
+      if (found.length > 0) {
+        const u = found[0];
+        const dbUser: DbUser = {
+          id: u.uid,
+          email: u.email,
+          passwordHash: u.passwordHash || '',
+          displayName: u.displayName || '',
+          createdAt: u.createdAt ? u.createdAt.toISOString() : new Date().toISOString(),
+        };
+        this.users.set(dbUser.id, dbUser);
+        return dbUser;
+      }
+    } catch (e) {
+      console.warn('SQL getUserByEmail notice:', e);
+    }
+
     for (const user of this.users.values()) {
       if (user.email.toLowerCase() === normalized) {
         return user;
@@ -649,6 +959,12 @@ class Storage {
 
   public async resetPassword(email: string, newPasswordHash: string): Promise<boolean> {
     const normalized = email.toLowerCase().trim();
+    try {
+      await db.update(users).set({ passwordHash: newPasswordHash, updatedAt: new Date() }).where(eq(users.email, normalized));
+    } catch (e) {
+      console.warn('SQL resetPassword notice:', e);
+    }
+
     for (const user of this.users.values()) {
       if (user.email.toLowerCase() === normalized) {
         user.passwordHash = newPasswordHash;
@@ -659,6 +975,23 @@ class Storage {
   }
 
   public async getUserById(id: string): Promise<DbUser | null> {
+    try {
+      const found = await db.select().from(users).where(eq(users.uid, id)).limit(1);
+      if (found.length > 0) {
+        const u = found[0];
+        const dbUser: DbUser = {
+          id: u.uid,
+          email: u.email,
+          passwordHash: u.passwordHash || '',
+          displayName: u.displayName || '',
+          createdAt: u.createdAt ? u.createdAt.toISOString() : new Date().toISOString(),
+        };
+        this.users.set(dbUser.id, dbUser);
+        return dbUser;
+      }
+    } catch (e) {
+      console.warn('SQL getUserById notice:', e);
+    }
     return this.users.get(id) || null;
   }
 
@@ -689,6 +1022,31 @@ class Storage {
     };
     this.sellerProfiles.set(id, profile);
 
+    // Persist to Cloud SQL PostgreSQL
+    try {
+      const inserted = await db
+        .insert(users)
+        .values({
+          uid: user.id,
+          email: user.email,
+          displayName: user.displayName,
+          passwordHash: user.passwordHash,
+        })
+        .returning();
+
+      if (inserted.length > 0) {
+        await db.insert(sellerProfiles).values({
+          userId: inserted[0].id,
+          storeName: profile.storeName,
+          sellerName: profile.name,
+          email: profile.email,
+          tier: profile.tier,
+        });
+      }
+    } catch (sqlErr) {
+      console.warn('SQL createUser notice:', sqlErr);
+    }
+
     // Seed initial demo catalog for newly registered seller
     this.seedDemoDataForUser(id);
 
@@ -697,27 +1055,172 @@ class Storage {
 
   // --- Seller Profiles ---
   public async getSellerProfile(userId: string): Promise<DbSellerProfile | null> {
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const found = await db.select().from(sellerProfiles).where(eq(sellerProfiles.userId, sqlUserId)).limit(1);
+        if (found.length > 0) {
+          const sp = found[0];
+          const prof: DbSellerProfile = {
+            userId,
+            name: sp.sellerName,
+            storeName: sp.storeName,
+            email: sp.email,
+            phone: sp.phone || undefined,
+            tier: sp.tier || 'Standard Seller',
+            gstin: sp.gstin || undefined,
+            currency: 'INR (₹)',
+            updatedAt: sp.updatedAt ? sp.updatedAt.toISOString() : new Date().toISOString(),
+          };
+          this.sellerProfiles.set(userId, prof);
+          return prof;
+        }
+      }
+    } catch (e) {
+      console.warn('SQL getSellerProfile notice:', e);
+    }
     return this.sellerProfiles.get(userId) || null;
   }
 
   public async updateSellerProfile(userId: string, data: Partial<DbSellerProfile>): Promise<DbSellerProfile | null> {
     const profile = this.sellerProfiles.get(userId);
-    if (!profile) return null;
-    const updated: DbSellerProfile = {
-      ...profile,
+    let updated: DbSellerProfile = {
+      ...(profile || {
+        userId,
+        name: data.name || 'Seller',
+        storeName: data.storeName || 'My Store',
+        email: data.email || 'seller@flowseller.ai',
+        tier: 'Standard Seller',
+        currency: 'INR (₹)',
+        updatedAt: new Date().toISOString(),
+      }),
       ...data,
-      userId, // keep immutable
+      userId,
       updatedAt: new Date().toISOString(),
     };
     this.sellerProfiles.set(userId, updated);
+
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const updateValues: any = { updatedAt: new Date() };
+        if (data.storeName !== undefined) updateValues.storeName = data.storeName;
+        if (data.name !== undefined) updateValues.sellerName = data.name;
+        if (data.email !== undefined) updateValues.email = data.email;
+        if (data.phone !== undefined) updateValues.phone = data.phone;
+        if (data.gstin !== undefined) updateValues.gstin = data.gstin;
+        if (data.tier !== undefined) updateValues.tier = data.tier;
+
+        await db
+          .update(sellerProfiles)
+          .set(updateValues)
+          .where(eq(sellerProfiles.userId, sqlUserId));
+      }
+    } catch (e) {
+      console.warn('SQL updateSellerProfile notice:', e);
+    }
+
     return updated;
+  }
+
+  private mapProductRow(r: any, userId: string): DbProduct {
+    let images: string[] = [];
+    if (r.images) {
+      try {
+        images = JSON.parse(r.images);
+      } catch {}
+    } else if (r.imageUrl) {
+      images = [r.imageUrl];
+    }
+
+    let dimensions = undefined;
+    if (r.dimensions) {
+      try {
+        dimensions = JSON.parse(r.dimensions);
+      } catch {}
+    }
+
+    let taxInfo = undefined;
+    if (r.taxInfo) {
+      try {
+        taxInfo = JSON.parse(r.taxInfo);
+      } catch {}
+    }
+
+    let variants = undefined;
+    if (r.variants) {
+      try {
+        variants = JSON.parse(r.variants);
+      } catch {}
+    }
+
+    return {
+      id: String(r.id),
+      userId,
+      productId: r.productId,
+      name: r.name,
+      title: r.title || r.name,
+      sku: r.sku,
+      barcode: r.barcode || undefined,
+      brand: r.brand || undefined,
+      category: r.category,
+      price: r.price,
+      numericPrice: r.numericPrice ? Number(r.numericPrice) : 0,
+      costPrice: r.costPrice || undefined,
+      numericCostPrice: r.numericCostPrice ? Number(r.numericCostPrice) : undefined,
+      stock: r.stock,
+      status: r.status as any,
+      rating: 4.5,
+      channels: ['Amazon', 'Flipkart'],
+      description: r.description || undefined,
+      imageUrl: r.imageUrl || (images.length > 0 ? images[0] : undefined),
+      images,
+      weight: r.weight || undefined,
+      dimensions,
+      taxInfo,
+      variants,
+      createdAt: r.createdAt ? r.createdAt.toISOString() : new Date().toISOString(),
+      updatedAt: r.updatedAt ? r.updatedAt.toISOString() : new Date().toISOString(),
+    };
   }
 
   // --- Products ---
   public async getProducts(userId: string, query?: string, category?: string, status?: string): Promise<DbProduct[]> {
-    const list: DbProduct[] = [];
     const q = query ? query.toLowerCase().trim() : '';
 
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const rows = await db
+          .select()
+          .from(products)
+          .where(eq(products.sellerId, sqlUserId));
+
+        if (rows.length > 0) {
+          const list: DbProduct[] = [];
+          for (const r of rows) {
+            if (category && category !== 'All' && r.category !== category) continue;
+            if (status && status !== 'All' && r.status !== status) continue;
+            if (q) {
+              const matches =
+                r.name.toLowerCase().includes(q) ||
+                (r.title && r.title.toLowerCase().includes(q)) ||
+                r.sku.toLowerCase().includes(q) ||
+                r.productId.toLowerCase().includes(q) ||
+                (r.brand && r.brand.toLowerCase().includes(q)) ||
+                (r.barcode && r.barcode.toLowerCase().includes(q));
+              if (!matches) continue;
+            }
+            list.push(this.mapProductRow(r, userId));
+          }
+          return list;
+        }
+      }
+    } catch (e) {
+      console.warn('SQL getProducts notice:', e);
+    }
+
+    const list: DbProduct[] = [];
     for (const p of this.products.values()) {
       if (p.userId !== userId) continue; // Seller isolation
 
@@ -727,8 +1230,11 @@ class Storage {
       if (q) {
         const matches =
           p.name.toLowerCase().includes(q) ||
+          (p.title && p.title.toLowerCase().includes(q)) ||
           p.sku.toLowerCase().includes(q) ||
-          p.productId.toLowerCase().includes(q);
+          p.productId.toLowerCase().includes(q) ||
+          (p.brand && p.brand.toLowerCase().includes(q)) ||
+          (p.barcode && p.barcode.toLowerCase().includes(q));
         if (!matches) continue;
       }
 
@@ -738,6 +1244,20 @@ class Storage {
   }
 
   public async getProductById(userId: string, id: string): Promise<DbProduct | null> {
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const numId = Number(id);
+        const rows = !isNaN(numId)
+          ? await db.select().from(products).where(and(eq(products.id, numId), eq(products.sellerId, sqlUserId))).limit(1)
+          : await db.select().from(products).where(and(eq(products.productId, id), eq(products.sellerId, sqlUserId))).limit(1);
+        if (rows.length > 0) {
+          return this.mapProductRow(rows[0], userId);
+        }
+      }
+    } catch (e) {
+      console.warn('SQL getProductById notice:', e);
+    }
     const p = this.products.get(id);
     if (!p || p.userId !== userId) return null;
     return p;
@@ -775,36 +1295,639 @@ class Storage {
     };
     this.inventory.set(invId, invItem);
 
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const numPrice = typeof data.numericPrice === 'number' ? String(data.numericPrice) : '0';
+        const numCost = data.numericCostPrice !== undefined ? String(data.numericCostPrice) : null;
+        const inserted = await db
+          .insert(products)
+          .values({
+            sellerId: sqlUserId,
+            productId: product.productId,
+            name: product.name,
+            title: product.title || product.name,
+            sku: product.sku,
+            barcode: product.barcode || null,
+            brand: product.brand || null,
+            category: product.category,
+            price: product.price,
+            numericPrice: numPrice,
+            costPrice: product.costPrice || null,
+            numericCostPrice: numCost,
+            stock: product.stock,
+            status: product.status,
+            description: product.description || null,
+            imageUrl: product.imageUrl || (product.images && product.images.length > 0 ? product.images[0] : null),
+            images: product.images ? JSON.stringify(product.images) : null,
+            weight: product.weight || null,
+            dimensions: product.dimensions ? JSON.stringify(product.dimensions) : null,
+            taxInfo: product.taxInfo ? JSON.stringify(product.taxInfo) : null,
+            variants: product.variants ? JSON.stringify(product.variants) : null,
+          })
+          .returning();
+
+        if (inserted.length > 0) {
+          product.id = String(inserted[0].id);
+          this.products.set(product.id, product);
+        }
+
+        await db.insert(inventory).values({
+          sellerId: sqlUserId,
+          invId: invItem.invId,
+          sku: invItem.sku,
+          product: invItem.product,
+          totalStock: invItem.totalStock,
+          available: invItem.available,
+          reserved: invItem.reserved,
+          marketplace: invItem.marketplace,
+          status: invItem.status,
+          category: invItem.category,
+          unitPrice: invItem.unitPrice,
+        });
+      }
+    } catch (e) {
+      console.warn('SQL createProduct notice:', e);
+    }
+
     return product;
   }
 
   public async updateProduct(userId: string, id: string, data: Partial<DbProduct>): Promise<DbProduct | null> {
-    const existing = this.products.get(id);
-    if (!existing || existing.userId !== userId) return null;
+    const existing = await this.getProductById(userId, id);
+    if (!existing || existing.userId !== userId) {
+      return null;
+    }
 
     const updated: DbProduct = {
       ...existing,
       ...data,
-      id,
-      userId,
+      id: existing.id,
+      userId: existing.userId,
       updatedAt: new Date().toISOString(),
     };
-    this.products.set(id, updated);
+    this.products.set(existing.id, updated);
+    if (existing.productId) {
+      this.products.set(existing.productId, updated);
+    }
+
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const updateValues: any = { updatedAt: new Date() };
+        if (data.name !== undefined) updateValues.name = data.name;
+        if (data.title !== undefined) updateValues.title = data.title;
+        if (data.sku !== undefined) updateValues.sku = data.sku;
+        if (data.barcode !== undefined) updateValues.barcode = data.barcode;
+        if (data.brand !== undefined) updateValues.brand = data.brand;
+        if (data.category !== undefined) updateValues.category = data.category;
+        if (data.price !== undefined) updateValues.price = data.price;
+        if (data.numericPrice !== undefined) updateValues.numericPrice = String(data.numericPrice);
+        if (data.costPrice !== undefined) updateValues.costPrice = data.costPrice;
+        if (data.numericCostPrice !== undefined) updateValues.numericCostPrice = String(data.numericCostPrice);
+        if (data.stock !== undefined) updateValues.stock = data.stock;
+        if (data.status !== undefined) updateValues.status = data.status;
+        if (data.description !== undefined) updateValues.description = data.description;
+        if (data.imageUrl !== undefined) updateValues.imageUrl = data.imageUrl;
+        if (data.images !== undefined) updateValues.images = JSON.stringify(data.images);
+        if (data.weight !== undefined) updateValues.weight = data.weight;
+        if (data.dimensions !== undefined) updateValues.dimensions = JSON.stringify(data.dimensions);
+        if (data.taxInfo !== undefined) updateValues.taxInfo = JSON.stringify(data.taxInfo);
+        if (data.variants !== undefined) updateValues.variants = JSON.stringify(data.variants);
+
+        const numId = Number(id);
+        if (!isNaN(numId)) {
+          await db
+            .update(products)
+            .set(updateValues)
+            .where(and(eq(products.id, numId), eq(products.sellerId, sqlUserId)));
+        } else {
+          await db
+            .update(products)
+            .set(updateValues)
+            .where(and(eq(products.productId, id), eq(products.sellerId, sqlUserId)));
+        }
+      }
+    } catch (e) {
+      console.warn('SQL updateProduct notice:', e);
+    }
+
     return updated;
+  }
+
+  public async duplicateProduct(userId: string, id: string): Promise<DbProduct> {
+    const original = await this.getProductById(userId, id);
+    if (!original) {
+      throw new Error('Original product not found.');
+    }
+
+    const uniqueSuffix = Math.floor(100 + Math.random() * 900);
+    const newSku = `${original.sku}-COPY-${uniqueSuffix}`;
+    const newProductId = `PRD-${Date.now().toString().slice(-6)}-${uniqueSuffix}`;
+
+    return this.createProduct(userId, {
+      productId: newProductId,
+      name: `${original.name} (Copy)`,
+      title: original.title ? `${original.title} (Copy)` : undefined,
+      sku: newSku,
+      barcode: original.barcode ? `${original.barcode}9` : undefined,
+      brand: original.brand,
+      category: original.category,
+      price: original.price,
+      numericPrice: original.numericPrice,
+      costPrice: original.costPrice,
+      numericCostPrice: original.numericCostPrice,
+      stock: original.stock,
+      status: 'Draft', // Duplicated products start as Draft
+      description: original.description,
+      imageUrl: original.imageUrl,
+      images: original.images ? [...original.images] : [],
+      weight: original.weight,
+      dimensions: original.dimensions ? { ...original.dimensions } : undefined,
+      taxInfo: original.taxInfo ? { ...original.taxInfo } : undefined,
+      variants: original.variants
+        ? original.variants.map((v) => ({ ...v, id: `var_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, sku: `${v.sku}-COPY` }))
+        : [],
+      channels: original.channels ? [...original.channels] : ['Amazon'],
+    });
+  }
+
+  public async archiveProduct(userId: string, id: string): Promise<DbProduct | null> {
+    return this.updateProduct(userId, id, { status: 'Archived' });
   }
 
   public async deleteProduct(userId: string, id: string): Promise<boolean> {
     const existing = this.products.get(id);
-    if (!existing || existing.userId !== userId) return false;
-    this.products.delete(id);
+    if (existing && existing.userId === userId) {
+      this.products.delete(id);
+    }
+
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const numId = Number(id);
+        if (!isNaN(numId)) {
+          await db
+            .delete(products)
+            .where(and(eq(products.id, numId), eq(products.sellerId, sqlUserId)));
+        } else {
+          await db
+            .delete(products)
+            .where(and(eq(products.productId, id), eq(products.sellerId, sqlUserId)));
+        }
+        return true;
+      }
+    } catch (e) {
+      console.warn('SQL deleteProduct notice:', e);
+    }
+
     return true;
+  }
+
+  // --- Marketplace Listings ---
+  public async getMarketplaceListings(
+    userId: string,
+    productId?: string,
+    marketplace?: string,
+    status?: string
+  ): Promise<DbMarketplaceListing[]> {
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const queryBuilder = db
+          .select()
+          .from(productMarketplaceListings)
+          .where(eq(productMarketplaceListings.sellerId, sqlUserId));
+
+        const rows = await queryBuilder;
+        const list: DbMarketplaceListing[] = [];
+
+        for (const r of rows) {
+          if (productId && String(r.productId) !== productId) continue;
+          if (marketplace && marketplace !== 'All' && r.marketplace.toLowerCase() !== marketplace.toLowerCase()) continue;
+          if (status && status !== 'All' && r.status !== status) continue;
+
+          let images: string[] = [];
+          if (r.images) {
+            try { images = JSON.parse(r.images); } catch {}
+          }
+          let attributes: Record<string, any> = {};
+          if (r.attributes) {
+            try { attributes = JSON.parse(r.attributes); } catch {}
+          }
+          let validationErrors: string[] | undefined = undefined;
+          if (r.validationErrors) {
+            try { validationErrors = JSON.parse(r.validationErrors); } catch {
+              validationErrors = [r.validationErrors];
+            }
+          }
+
+          list.push({
+            id: String(r.id),
+            sellerId: userId,
+            productId: String(r.productId),
+            marketplace: r.marketplace as any,
+            title: r.title,
+            description: r.description || undefined,
+            category: r.category || undefined,
+            price: r.formattedPrice || `₹${Number(r.price).toLocaleString('en-IN')}`,
+            numericPrice: Number(r.price) || 0,
+            sku: r.sku,
+            identifier: r.identifier || undefined,
+            stock: r.stock,
+            images,
+            attributes,
+            status: r.status as any,
+            validationErrors,
+            externalId: r.externalId || undefined,
+            lastSyncAt: r.lastSyncAt ? r.lastSyncAt.toISOString() : undefined,
+            publishedAt: r.publishedAt ? r.publishedAt.toISOString() : undefined,
+            createdAt: r.createdAt ? r.createdAt.toISOString() : new Date().toISOString(),
+            updatedAt: r.updatedAt ? r.updatedAt.toISOString() : new Date().toISOString(),
+          });
+        }
+        return list;
+      }
+    } catch (e) {
+      console.warn('SQL getMarketplaceListings notice:', e);
+    }
+
+    const memList: DbMarketplaceListing[] = [];
+    for (const l of this.marketplaceListings.values()) {
+      if (l.sellerId !== userId) continue;
+      if (productId && l.productId !== productId) continue;
+      if (marketplace && marketplace !== 'All' && l.marketplace.toLowerCase() !== marketplace.toLowerCase()) continue;
+      if (status && status !== 'All' && l.status !== status) continue;
+      memList.push(l);
+    }
+    return memList;
+  }
+
+  public async getMarketplaceListingById(userId: string, id: string): Promise<DbMarketplaceListing | null> {
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const numId = Number(id);
+        if (!isNaN(numId)) {
+          const rows = await db
+            .select()
+            .from(productMarketplaceListings)
+            .where(and(eq(productMarketplaceListings.id, numId), eq(productMarketplaceListings.sellerId, sqlUserId)))
+            .limit(1);
+
+          if (rows.length > 0) {
+            const r = rows[0];
+            let images: string[] = [];
+            if (r.images) {
+              try { images = JSON.parse(r.images); } catch {}
+            }
+            let attributes: Record<string, any> = {};
+            if (r.attributes) {
+              try { attributes = JSON.parse(r.attributes); } catch {}
+            }
+            let validationErrors: string[] | undefined = undefined;
+            if (r.validationErrors) {
+              try { validationErrors = JSON.parse(r.validationErrors); } catch {
+                validationErrors = [r.validationErrors];
+              }
+            }
+
+            return {
+              id: String(r.id),
+              sellerId: userId,
+              productId: String(r.productId),
+              marketplace: r.marketplace as any,
+              title: r.title,
+              description: r.description || undefined,
+              category: r.category || undefined,
+              price: r.formattedPrice || `₹${Number(r.price).toLocaleString('en-IN')}`,
+              numericPrice: Number(r.price) || 0,
+              sku: r.sku,
+              identifier: r.identifier || undefined,
+              stock: r.stock,
+              images,
+              attributes,
+              status: r.status as any,
+              validationErrors,
+              externalId: r.externalId || undefined,
+              lastSyncAt: r.lastSyncAt ? r.lastSyncAt.toISOString() : undefined,
+              publishedAt: r.publishedAt ? r.publishedAt.toISOString() : undefined,
+              createdAt: r.createdAt ? r.createdAt.toISOString() : new Date().toISOString(),
+              updatedAt: r.updatedAt ? r.updatedAt.toISOString() : new Date().toISOString(),
+            };
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('SQL getMarketplaceListingById notice:', e);
+    }
+
+    const found = this.marketplaceListings.get(id);
+    if (!found || found.sellerId !== userId) return null;
+    return found;
+  }
+
+  public async createMarketplaceListing(
+    userId: string,
+    data: Omit<DbMarketplaceListing, 'id' | 'sellerId' | 'createdAt' | 'updatedAt'>
+  ): Promise<DbMarketplaceListing> {
+    const id = `lst_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const listing: DbMarketplaceListing = {
+      ...data,
+      id,
+      sellerId: userId,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    this.marketplaceListings.set(id, listing);
+
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        let numProductId = Number(data.productId);
+        if (isNaN(numProductId)) {
+          const matchedProd = await this.getProductById(userId, data.productId);
+          if (matchedProd && !isNaN(Number(matchedProd.id))) {
+            numProductId = Number(matchedProd.id);
+          }
+        }
+
+        if (!isNaN(numProductId)) {
+          const inserted = await db
+            .insert(productMarketplaceListings)
+            .values({
+              sellerId: sqlUserId,
+              productId: numProductId,
+              marketplace: data.marketplace,
+              title: data.title,
+              description: data.description || null,
+              category: data.category || null,
+              price: String(data.numericPrice),
+              formattedPrice: data.price,
+              sku: data.sku,
+              identifier: data.identifier || null,
+              stock: data.stock,
+              images: data.images ? JSON.stringify(data.images) : null,
+              attributes: data.attributes ? JSON.stringify(data.attributes) : null,
+              status: data.status,
+              validationErrors: data.validationErrors ? JSON.stringify(data.validationErrors) : null,
+              externalId: data.externalId || null,
+            })
+            .returning();
+
+          if (inserted.length > 0) {
+            listing.id = String(inserted[0].id);
+            this.marketplaceListings.set(listing.id, listing);
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('SQL createMarketplaceListing notice:', e);
+    }
+
+    return listing;
+  }
+
+  public async updateMarketplaceListing(
+    userId: string,
+    id: string,
+    data: Partial<DbMarketplaceListing>
+  ): Promise<DbMarketplaceListing | null> {
+    const existing = await this.getMarketplaceListingById(userId, id);
+    if (!existing) return null;
+
+    const updated: DbMarketplaceListing = {
+      ...existing,
+      ...data,
+      id,
+      sellerId: userId,
+      updatedAt: new Date().toISOString(),
+    };
+    this.marketplaceListings.set(id, updated);
+
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const numId = Number(id);
+        if (!isNaN(numId)) {
+          const updateValues: any = { updatedAt: new Date() };
+          if (data.title !== undefined) updateValues.title = data.title;
+          if (data.description !== undefined) updateValues.description = data.description;
+          if (data.category !== undefined) updateValues.category = data.category;
+          if (data.price !== undefined) updateValues.formattedPrice = data.price;
+          if (data.numericPrice !== undefined) updateValues.price = String(data.numericPrice);
+          if (data.sku !== undefined) updateValues.sku = data.sku;
+          if (data.identifier !== undefined) updateValues.identifier = data.identifier;
+          if (data.stock !== undefined) updateValues.stock = data.stock;
+          if (data.images !== undefined) updateValues.images = JSON.stringify(data.images);
+          if (data.attributes !== undefined) updateValues.attributes = JSON.stringify(data.attributes);
+          if (data.status !== undefined) updateValues.status = data.status;
+          if (data.validationErrors !== undefined) updateValues.validationErrors = JSON.stringify(data.validationErrors);
+          if (data.externalId !== undefined) updateValues.externalId = data.externalId;
+          if (data.lastSyncAt !== undefined) updateValues.lastSyncAt = data.lastSyncAt ? new Date(data.lastSyncAt) : null;
+          if (data.publishedAt !== undefined) updateValues.publishedAt = data.publishedAt ? new Date(data.publishedAt) : null;
+
+          await db
+            .update(productMarketplaceListings)
+            .set(updateValues)
+            .where(and(eq(productMarketplaceListings.id, numId), eq(productMarketplaceListings.sellerId, sqlUserId)));
+        }
+      }
+    } catch (e) {
+      console.warn('SQL updateMarketplaceListing notice:', e);
+    }
+
+    return updated;
+  }
+
+  public async deleteMarketplaceListing(userId: string, id: string): Promise<boolean> {
+    this.marketplaceListings.delete(id);
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const numId = Number(id);
+        if (!isNaN(numId)) {
+          await db
+            .delete(productMarketplaceListings)
+            .where(and(eq(productMarketplaceListings.id, numId), eq(productMarketplaceListings.sellerId, sqlUserId)));
+          return true;
+        }
+      }
+    } catch (e) {
+      console.warn('SQL deleteMarketplaceListing notice:', e);
+    }
+    return true;
+  }
+
+  // --- Bulk CSV Product Import ---
+  public async bulkImportProducts(
+    userId: string,
+    rows: Array<Record<string, string>>
+  ): Promise<{
+    totalRows: number;
+    validRows: number;
+    invalidRows: number;
+    importedCount: number;
+    skippedCount: number;
+    errorReport: Array<{ row: number; sku: string; error: string }>;
+  }> {
+    const errorReport: Array<{ row: number; sku: string; error: string }> = [];
+    const existingProducts = await this.getProducts(userId);
+    const existingSkus = new Set(existingProducts.map((p) => p.sku.toLowerCase().trim()));
+    const seenInBatch = new Set<string>();
+
+    let importedCount = 0;
+    let skippedCount = 0;
+
+    for (let i = 0; i < rows.length; i++) {
+      const rowNum = i + 1;
+      const row = rows[i];
+
+      const name = (row['Product Name'] || row['name'] || row['title'] || '').trim();
+      const sku = (row['SKU'] || row['sku'] || '').trim();
+      const category = (row['Category'] || row['category'] || 'General').trim();
+      const priceStr = (row['Price'] || row['Selling Price'] || row['price'] || '').trim();
+      const costStr = (row['Cost Price'] || row['cost_price'] || '').trim();
+      const stockStr = (row['Stock'] || row['Available Stock'] || row['stock'] || '0').trim();
+      const brand = (row['Brand'] || row['brand'] || '').trim();
+      const barcode = (row['Barcode'] || row['GTIN'] || row['barcode'] || '').trim();
+      const description = (row['Description'] || row['description'] || '').trim();
+      const imageUrl = (row['Image URL'] || row['image_url'] || row['images'] || '').trim();
+
+      if (!name) {
+        errorReport.push({ row: rowNum, sku: sku || 'N/A', error: 'Product Name is missing.' });
+        continue;
+      }
+      if (!sku) {
+        errorReport.push({ row: rowNum, sku: 'N/A', error: 'SKU is missing.' });
+        continue;
+      }
+
+      const normalizedSku = sku.toLowerCase();
+      if (seenInBatch.has(normalizedSku)) {
+        errorReport.push({ row: rowNum, sku, error: `Duplicate SKU "${sku}" found within CSV upload.` });
+        continue;
+      }
+      seenInBatch.add(normalizedSku);
+
+      if (existingSkus.has(normalizedSku)) {
+        errorReport.push({ row: rowNum, sku, error: `SKU "${sku}" already exists in your central catalog.` });
+        skippedCount++;
+        continue;
+      }
+
+      const numericPrice = parseFloat(priceStr.replace(/[^0-9.]/g, '')) || 0;
+      if (numericPrice <= 0) {
+        errorReport.push({ row: rowNum, sku, error: `Price "${priceStr}" is invalid (must be > 0).` });
+        continue;
+      }
+
+      const numericCost = parseFloat(costStr.replace(/[^0-9.]/g, '')) || undefined;
+      const stockNum = parseInt(stockStr, 10) || 0;
+
+      try {
+        const newProd = await this.createProduct(userId, {
+          productId: `PRD-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`,
+          name,
+          title: name,
+          sku,
+          barcode: barcode || undefined,
+          brand: brand || undefined,
+          category,
+          price: `₹${numericPrice.toLocaleString('en-IN')}`,
+          numericPrice,
+          costPrice: numericCost ? `₹${numericCost.toLocaleString('en-IN')}` : undefined,
+          numericCostPrice: numericCost,
+          stock: stockNum,
+          status: 'Active',
+          description: description || undefined,
+          imageUrl: imageUrl || undefined,
+          images: imageUrl ? [imageUrl] : [],
+          channels: ['Amazon', 'Flipkart'],
+        });
+
+        // Also create baseline draft marketplace listings for Amazon & Flipkart
+        await this.createMarketplaceListing(userId, {
+          productId: newProd.id,
+          marketplace: 'Amazon',
+          title: name,
+          description: description || undefined,
+          category,
+          price: newProd.price,
+          numericPrice,
+          sku: `${sku}-AMZ`,
+          stock: stockNum,
+          images: imageUrl ? [imageUrl] : [],
+          attributes: { brand: brand || 'Generic' },
+          status: 'Draft',
+        });
+
+        existingSkus.add(normalizedSku);
+        importedCount++;
+      } catch (err: any) {
+        errorReport.push({ row: rowNum, sku, error: `Import failed: ${err.message || 'Database error'}` });
+      }
+    }
+
+    return {
+      totalRows: rows.length,
+      validRows: importedCount,
+      invalidRows: errorReport.length,
+      importedCount,
+      skippedCount,
+      errorReport,
+    };
   }
 
   // --- Inventory ---
   public async getInventory(userId: string, query?: string, status?: string): Promise<DbInventoryItem[]> {
-    const list: DbInventoryItem[] = [];
     const q = query ? query.toLowerCase().trim() : '';
 
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const rows = await db
+          .select()
+          .from(inventory)
+          .where(eq(inventory.sellerId, sqlUserId));
+
+        if (rows.length > 0) {
+          const list: DbInventoryItem[] = [];
+          for (const r of rows) {
+            if (status && status !== 'All' && r.status !== status) continue;
+            if (q) {
+              const matches =
+                r.product.toLowerCase().includes(q) ||
+                r.sku.toLowerCase().includes(q) ||
+                r.invId.toLowerCase().includes(q);
+              if (!matches) continue;
+            }
+            list.push({
+              id: String(r.id),
+              userId,
+              invId: r.invId,
+              sku: r.sku,
+              product: r.product,
+              totalStock: r.totalStock,
+              available: r.available,
+              reserved: r.reserved,
+              marketplace: r.marketplace,
+              status: r.status as any,
+              category: r.category || 'General',
+              unitPrice: r.unitPrice || '₹0',
+              reorderLevel: 20,
+              daysRemaining: Math.floor(r.totalStock / 2),
+              updatedAt: r.updatedAt ? r.updatedAt.toISOString() : new Date().toISOString(),
+            });
+          }
+          return list;
+        }
+      }
+    } catch (e) {
+      console.warn('SQL getInventory notice:', e);
+    }
+
+    const list: DbInventoryItem[] = [];
     for (const inv of this.inventory.values()) {
       if (inv.userId !== userId) continue; // Seller isolation
 
@@ -824,6 +1947,37 @@ class Storage {
   }
 
   public async getInventoryById(userId: string, id: string): Promise<DbInventoryItem | null> {
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const numId = Number(id);
+        const rows = !isNaN(numId)
+          ? await db.select().from(inventory).where(and(eq(inventory.id, numId), eq(inventory.sellerId, sqlUserId))).limit(1)
+          : await db.select().from(inventory).where(and(eq(inventory.invId, id), eq(inventory.sellerId, sqlUserId))).limit(1);
+        if (rows.length > 0) {
+          const r = rows[0];
+          return {
+            id: String(r.id),
+            userId,
+            invId: r.invId,
+            sku: r.sku,
+            product: r.product,
+            totalStock: r.totalStock,
+            available: r.available,
+            reserved: r.reserved,
+            marketplace: r.marketplace,
+            status: r.status as any,
+            category: r.category || 'General',
+            unitPrice: r.unitPrice || '₹0',
+            reorderLevel: 20,
+            daysRemaining: Math.floor(r.totalStock / 2),
+            updatedAt: r.updatedAt ? r.updatedAt.toISOString() : new Date().toISOString(),
+          };
+        }
+      }
+    } catch (e) {
+      console.warn('SQL getInventoryById notice:', e);
+    }
     const inv = this.inventory.get(id);
     if (!inv || inv.userId !== userId) return null;
     return inv;
@@ -831,17 +1985,29 @@ class Storage {
 
   public async updateInventory(userId: string, id: string, data: Partial<DbInventoryItem>): Promise<DbInventoryItem | null> {
     const existing = this.inventory.get(id);
-    if (!existing || existing.userId !== userId) return null;
-
-    const updated: DbInventoryItem = {
-      ...existing,
+    let updated: DbInventoryItem = {
+      ...(existing || {
+        id,
+        userId,
+        invId: id,
+        sku: 'SKU',
+        product: 'Product',
+        totalStock: 0,
+        available: 0,
+        reserved: 0,
+        marketplace: 'All Channels',
+        status: 'In Stock',
+        category: 'General',
+        unitPrice: '₹0',
+        reorderLevel: 20,
+        updatedAt: new Date().toISOString(),
+      }),
       ...data,
       id,
       userId,
       updatedAt: new Date().toISOString(),
     };
 
-    // Calculate status automatically if totalStock updated
     if (data.totalStock !== undefined) {
       updated.totalStock = data.totalStock;
       updated.available = Math.max(0, updated.totalStock - (updated.reserved || 0));
@@ -853,16 +2019,97 @@ class Storage {
         updated.status = 'In Stock';
       }
     }
-
     this.inventory.set(id, updated);
+
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId && data.totalStock !== undefined) {
+        const numId = Number(id);
+        const newAvailable = Math.max(0, data.totalStock - (existing?.reserved || 0));
+        const newStatus = data.totalStock <= 0 ? 'Out of Stock' : data.totalStock <= 20 ? 'Low Stock' : 'In Stock';
+
+        if (!isNaN(numId)) {
+          await db
+            .update(inventory)
+            .set({
+              totalStock: data.totalStock,
+              available: newAvailable,
+              status: newStatus,
+              updatedAt: new Date(),
+            })
+            .where(and(eq(inventory.id, numId), eq(inventory.sellerId, sqlUserId)));
+        } else {
+          await db
+            .update(inventory)
+            .set({
+              totalStock: data.totalStock,
+              available: newAvailable,
+              status: newStatus,
+              updatedAt: new Date(),
+            })
+            .where(and(eq(inventory.invId, id), eq(inventory.sellerId, sqlUserId)));
+        }
+      }
+    } catch (e) {
+      console.warn('SQL updateInventory notice:', e);
+    }
+
     return updated;
   }
 
   // --- Orders ---
   public async getOrders(userId: string, query?: string, status?: string, channel?: string): Promise<DbOrder[]> {
-    const list: DbOrder[] = [];
     const q = query ? query.toLowerCase().trim() : '';
 
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const rows = await db
+          .select()
+          .from(orders)
+          .where(eq(orders.sellerId, sqlUserId));
+
+        if (rows.length > 0) {
+          const list: DbOrder[] = [];
+          for (const r of rows) {
+            if (status && status !== 'All' && r.status !== status) continue;
+            if (channel && channel !== 'All' && r.marketplace !== channel) continue;
+            if (q) {
+              const matches =
+                r.orderId.toLowerCase().includes(q) ||
+                r.product.toLowerCase().includes(q) ||
+                r.customer.toLowerCase().includes(q) ||
+                r.marketplace.toLowerCase().includes(q);
+              if (!matches) continue;
+            }
+            list.push({
+              id: String(r.id),
+              userId,
+              orderId: r.orderId,
+              product: r.product,
+              marketplace: r.marketplace,
+              customer: r.customer,
+              customerEmail: r.customerEmail || undefined,
+              amount: r.amount,
+              numericAmount: Number(r.numericAmount) || 0,
+              date: r.date,
+              status: r.status as any,
+              shippingAddress: r.shippingAddress || '',
+              shippingCarrier: r.shippingCarrier || undefined,
+              trackingNumber: r.trackingNumber || undefined,
+              quantity: r.quantity,
+              createdAt: r.createdAt ? r.createdAt.toISOString() : new Date().toISOString(),
+              updatedAt: r.updatedAt ? r.updatedAt.toISOString() : new Date().toISOString(),
+            });
+          }
+          return list;
+        }
+      }
+    } catch (e) {
+      console.warn('SQL getOrders notice:', e);
+    }
+
+    const list: DbOrder[] = [];
     for (const ord of this.orders.values()) {
       if (ord.userId !== userId) continue; // Seller isolation
 
@@ -884,6 +2131,40 @@ class Storage {
   }
 
   public async getOrderById(userId: string, id: string): Promise<DbOrder | null> {
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const numId = Number(id);
+        const rows = !isNaN(numId)
+          ? await db.select().from(orders).where(and(eq(orders.id, numId), eq(orders.sellerId, sqlUserId))).limit(1)
+          : await db.select().from(orders).where(and(eq(orders.orderId, id), eq(orders.sellerId, sqlUserId))).limit(1);
+        if (rows.length > 0) {
+          const r = rows[0];
+          return {
+            id: String(r.id),
+            userId,
+            orderId: r.orderId,
+            product: r.product,
+            marketplace: r.marketplace,
+            customer: r.customer,
+            customerEmail: r.customerEmail || undefined,
+            amount: r.amount,
+            numericAmount: Number(r.numericAmount) || 0,
+            date: r.date,
+            status: r.status as any,
+            shippingAddress: r.shippingAddress || '',
+            shippingCarrier: r.shippingCarrier || undefined,
+            trackingNumber: r.trackingNumber || undefined,
+            quantity: r.quantity,
+            createdAt: r.createdAt ? r.createdAt.toISOString() : new Date().toISOString(),
+            updatedAt: r.updatedAt ? r.updatedAt.toISOString() : new Date().toISOString(),
+          };
+        }
+      }
+    } catch (e) {
+      console.warn('SQL getOrderById notice:', e);
+    }
+
     // support lookup by internal id or orderId e.g. #ORD-9841
     for (const ord of this.orders.values()) {
       if (ord.userId === userId && (ord.id === id || ord.orderId === id)) {
@@ -903,18 +2184,220 @@ class Storage {
       updatedAt: new Date().toISOString(),
     };
     this.orders.set(id, order);
+
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const numAmount = typeof data.numericAmount === 'number' ? String(data.numericAmount) : '0';
+        const inserted = await db
+          .insert(orders)
+          .values({
+            sellerId: sqlUserId,
+            orderId: order.orderId,
+            product: order.product,
+            marketplace: order.marketplace,
+            customer: order.customer,
+            customerEmail: order.customerEmail || null,
+            amount: order.amount,
+            numericAmount: numAmount,
+            date: order.date,
+            status: order.status,
+            shippingAddress: order.shippingAddress || null,
+            shippingCarrier: order.shippingCarrier || null,
+            trackingNumber: order.trackingNumber || null,
+            quantity: order.quantity || 1,
+          })
+          .returning();
+
+        if (inserted.length > 0) {
+          order.id = String(inserted[0].id);
+          this.orders.set(order.id, order);
+        }
+      }
+    } catch (e) {
+      console.warn('SQL createOrder notice:', e);
+    }
+
     return order;
+  }
+
+  public async updateOrder(userId: string, id: string, data: Partial<DbOrder>): Promise<DbOrder | null> {
+    const existing = await this.getOrderById(userId, id);
+    if (!existing) return null;
+
+    const updated: DbOrder = {
+      ...existing,
+      ...data,
+      id: existing.id,
+      userId,
+      updatedAt: new Date().toISOString(),
+    };
+    this.orders.set(existing.id, updated);
+    this.orders.set(existing.orderId, updated);
+
+    try {
+      const sqlUserId = await this.getSqlUserId(userId);
+      if (sqlUserId) {
+        const updateValues: any = { updatedAt: new Date() };
+        if (data.status !== undefined) updateValues.status = data.status;
+        if (data.shippingCarrier !== undefined) updateValues.shippingCarrier = data.shippingCarrier;
+        if (data.trackingNumber !== undefined) updateValues.trackingNumber = data.trackingNumber;
+
+        const numId = Number(existing.id);
+        if (!isNaN(numId)) {
+          await db
+            .update(orders)
+            .set(updateValues)
+            .where(and(eq(orders.id, numId), eq(orders.sellerId, sqlUserId)));
+        } else {
+          await db
+            .update(orders)
+            .set(updateValues)
+            .where(and(eq(orders.orderId, existing.orderId), eq(orders.sellerId, sqlUserId)));
+        }
+      }
+    } catch (e) {
+      console.warn('SQL updateOrder notice:', e);
+    }
+
+    return updated;
   }
 
   // --- Marketplace Connections ---
   public async getMarketplaceConnections(userId: string): Promise<DbMarketplaceConnection[]> {
+    const defaultCodes: Array<'amazon' | 'flipkart' | 'meesho' | 'shopify'> = ['amazon', 'flipkart', 'meesho', 'shopify'];
+    const names: Record<string, string> = {
+      amazon: 'Amazon India',
+      flipkart: 'Flipkart',
+      meesho: 'Meesho',
+      shopify: 'Shopify Store',
+    };
+
+    for (const code of defaultCodes) {
+      const connId = `conn_${userId}_${code}`;
+      if (!this.marketplaceConnections.has(connId)) {
+        this.marketplaceConnections.set(connId, {
+          id: connId,
+          userId,
+          code,
+          name: names[code],
+          status: 'Not Connected',
+          ordersCount: 0,
+          salesVolume: '₹0',
+          numericSalesVolume: 0,
+          totalListings: 0,
+          activeListings: 0,
+          pendingListings: 0,
+          failedListings: 0,
+          lowStockAlerts: 0,
+          lastSync: 'Never',
+          isDemoMode: false,
+        });
+      }
+    }
+
+    const listings = await this.getMarketplaceListings(userId);
+    const orders = await this.getOrders(userId);
+
     const list: DbMarketplaceConnection[] = [];
     for (const conn of this.marketplaceConnections.values()) {
       if (conn.userId === userId) {
-        list.push(conn);
+        const mktpListings = listings.filter((l) => l.marketplace.toLowerCase() === conn.code.toLowerCase());
+        const mktpOrders = orders.filter((o) => o.marketplace.toLowerCase() === conn.code.toLowerCase());
+
+        const published = mktpListings.filter((l) => l.status === 'Published').length;
+        const pending = mktpListings.filter(
+          (l) => l.status === 'Draft' || l.status === 'Ready' || l.status === 'Validating' || l.status === 'Publishing'
+        ).length;
+        const failed = mktpListings.filter((l) => l.status === 'Failed').length;
+        const lowStock = mktpListings.filter((l) => l.stock > 0 && l.stock < 10).length;
+
+        conn.totalListings = Math.max(conn.totalListings || 0, mktpListings.length);
+        conn.activeListings = Math.max(conn.activeListings || 0, published);
+        conn.pendingListings = Math.max(conn.pendingListings || 0, pending);
+        conn.failedListings = Math.max(conn.failedListings || 0, failed);
+        conn.lowStockAlerts = Math.max(conn.lowStockAlerts || 0, lowStock);
+
+        if (mktpOrders.length > 0) {
+          conn.ordersCount = Math.max(conn.ordersCount || 0, mktpOrders.length);
+          const sum = mktpOrders.reduce((s, o) => s + (o.numericAmount || 0), 0);
+          if (sum > 0) {
+            conn.numericSalesVolume = sum;
+            conn.salesVolume = `₹${sum.toLocaleString('en-IN')}`;
+          }
+        }
+
+        list.push({ ...conn });
       }
     }
     return list;
+  }
+
+  public async getMarketplaceConnection(userId: string, code: string): Promise<DbMarketplaceConnection | null> {
+    const connections = await this.getMarketplaceConnections(userId);
+    return connections.find((c) => c.code.toLowerCase() === code.toLowerCase()) || null;
+  }
+
+  public async updateMarketplaceConnection(
+    userId: string,
+    code: string,
+    data: Partial<DbMarketplaceConnection>
+  ): Promise<DbMarketplaceConnection> {
+    const connId = `conn_${userId}_${code.toLowerCase()}`;
+    const existing = (await this.getMarketplaceConnection(userId, code)) || {
+      id: connId,
+      userId,
+      code: code.toLowerCase() as any,
+      name: code.charAt(0).toUpperCase() + code.slice(1),
+      status: 'Not Connected',
+      ordersCount: 0,
+      salesVolume: '₹0',
+      totalListings: 0,
+      activeListings: 0,
+      pendingListings: 0,
+      failedListings: 0,
+      lowStockAlerts: 0,
+      lastSync: 'Never',
+    };
+
+    const updated: DbMarketplaceConnection = {
+      ...existing,
+      ...data,
+      id: connId,
+      userId,
+      code: code.toLowerCase() as any,
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.marketplaceConnections.set(connId, updated);
+    return updated;
+  }
+
+  public addMarketplaceLog(
+    userId: string,
+    log: Omit<DbMarketplaceLog, 'id' | 'userId' | 'timestamp'>
+  ): DbMarketplaceLog {
+    const id = `log_${userId}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const newLog: DbMarketplaceLog = {
+      ...log,
+      id,
+      userId,
+      timestamp: new Date().toISOString(),
+    };
+    this.marketplaceLogs.set(id, newLog);
+    return newLog;
+  }
+
+  public getMarketplaceLogs(userId: string, marketplace?: string): DbMarketplaceLog[] {
+    const list: DbMarketplaceLog[] = [];
+    for (const log of this.marketplaceLogs.values()) {
+      if (log.userId === userId) {
+        if (!marketplace || marketplace === 'all' || log.marketplace.toLowerCase() === marketplace.toLowerCase()) {
+          list.push(log);
+        }
+      }
+    }
+    return list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }
 
   // --- Analytics Overview ---

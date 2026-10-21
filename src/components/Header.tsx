@@ -6,15 +6,19 @@ import {
   X,
   LogOut,
   ChevronDown,
-  Store,
   CheckCircle2,
   AlertCircle,
   Settings as SettingsIcon,
   Package,
-  ShoppingCart
+  ShoppingCart,
+  Sparkles,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { SellerProfile, NavItemKey } from '../types';
 import { initialProducts, initialOrders } from '../data/mockData';
+import { UtrajLogo } from './UtrajLogo';
+import { soundFx } from '../services/soundEffects';
 
 interface HeaderProps {
   sellerProfile: SellerProfile;
@@ -24,6 +28,7 @@ interface HeaderProps {
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   onNavigateToTab?: (tab: NavItemKey) => void;
+  onReplayIntro?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -34,10 +39,12 @@ export const Header: React.FC<HeaderProps> = ({
   searchQuery,
   setSearchQuery,
   onNavigateToTab,
+  onReplayIntro,
 }) => {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
+  const [isMuted, setIsMuted] = useState<boolean>(soundFx.getMuted());
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
   // Close search dropdown on click outside
@@ -146,16 +153,19 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </button>
 
-            <div className="flex items-center gap-2 sm:gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold shadow-xs shrink-0">
-                <Store className="w-4 h-4" />
-              </div>
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-sm sm:text-lg font-bold tracking-tight text-gray-900 truncate">
-                  FlowSeller <span className="text-indigo-600">AI</span>
-                </span>
-                <span className="hidden md:inline-block text-[11px] font-medium bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded border border-gray-200">
-                  Seller Hub
+            <div className="flex items-center gap-2.5">
+              <UtrajLogo variant="icon" size={32} glow />
+              <div className="flex flex-col text-left">
+                <div className="flex items-center gap-1.5 leading-none">
+                  <span className="text-sm sm:text-base font-extrabold tracking-tight text-gray-900 font-['Montserrat',sans-serif]">
+                    UTRAJ <span className="text-[#FF6B35]">Seller Desk</span>
+                  </span>
+                  <span className="hidden xl:inline-block text-[9px] font-bold uppercase tracking-wider bg-sky-50 text-[#0284C7] px-1.5 py-0.5 rounded border border-sky-200">
+                    Active Suite
+                  </span>
+                </div>
+                <span className="hidden sm:inline-block text-[10px] text-gray-500 font-medium tracking-tight mt-0.5">
+                  All E-commerce Tools, One Desk
                 </span>
               </div>
             </div>
@@ -391,8 +401,43 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </div>
 
-          {/* Right section: Notification & Seller Profile */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          {/* Right section: Intro Tour, Sound, Notification & Seller Profile */}
+          <div className="flex items-center gap-1.5 sm:gap-3">
+            {/* Replay Intro Button */}
+            {onReplayIntro && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.playClick(620);
+                  onReplayIntro();
+                }}
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-50 via-indigo-50 to-orange-50 hover:from-sky-100 hover:to-orange-100 border border-sky-200 text-sky-900 text-xs font-bold shadow-2xs hover:shadow-xs transition-all cursor-pointer"
+                title="Replay UTRAJ Seller Desk Animated Intro"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#FF6B35] animate-pulse" />
+                <span className="hidden sm:inline">Intro Tour</span>
+                <span className="sm:hidden">Intro</span>
+              </button>
+            )}
+
+            {/* Audio Mute/Unmute Button */}
+            <button
+              type="button"
+              onClick={() => {
+                const muted = soundFx.toggleMute();
+                setIsMuted(muted);
+              }}
+              className="p-2 text-gray-500 hover:text-gray-800 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
+              title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
+              aria-label={isMuted ? 'Unmute Sound' : 'Mute Sound'}
+            >
+              {isMuted ? (
+                <VolumeX className="w-4 h-4 text-gray-400" />
+              ) : (
+                <Volume2 className="w-4 h-4 text-[#00BCD4]" />
+              )}
+            </button>
+
             {/* Notification Icon */}
             <div className="relative">
               <button

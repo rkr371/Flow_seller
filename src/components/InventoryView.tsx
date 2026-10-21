@@ -7,11 +7,14 @@ import {
   XCircle,
   Package,
   Layers,
-  Filter
+  Filter,
+  X,
+  Loader2,
+  Plus,
 } from 'lucide-react';
 import { InventoryItem, StockStatusType } from '../types';
 import { initialInventory } from '../data/mockData';
-import { fetchInventoryApi } from '../services/api';
+import { fetchInventoryApi, updateInventoryStockApi } from '../services/api';
 
 interface InventoryViewProps {
   globalSearchQuery?: string;
@@ -22,6 +25,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   globalSearchQuery = '',
   onSearchChange,
 }) => {
+  const [adjustingItem, setAdjustingItem] = useState<InventoryItem | null>(null);
+  const [newStockValue, setNewStockValue] = useState<string>('');
+  const [isUpdatingStock, setIsUpdatingStock] = useState<boolean>(false);
   const [items, setItems] = useState<InventoryItem[]>(() => {
     // Ensure the stock rule is strictly evaluated:
     // If stock is 0 -> Out of Stock
@@ -71,6 +77,36 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     loadInventory();
     return () => { isMounted = false; };
   }, []);
+
+  const handleSaveStock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adjustingItem) return;
+    const stockNum = parseInt(newStockValue, 10);
+    if (isNaN(stockNum) || stockNum < 0) return;
+
+    setIsUpdatingStock(true);
+    try {
+      await updateInventoryStockApi(adjustingItem.id, stockNum);
+    } catch {}
+
+    const newAvailable = Math.max(0, stockNum - (adjustingItem.reserved || 0));
+    const newStatus: StockStatusType = stockNum <= 0 ? 'Out of Stock' : stockNum < 10 ? 'Low Stock' : 'In Stock';
+
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === adjustingItem.id
+          ? {
+              ...item,
+              totalStock: stockNum,
+              available: newAvailable,
+              status: newStatus,
+            }
+          : item
+      )
+    );
+    setAdjustingItem(null);
+    setIsUpdatingStock(false);
+  };
 
   // Compute summary card statistics
   const totalProducts = items.length;
@@ -353,6 +389,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <th className="py-3.5 px-3 text-right">Reserved</th>
                 <th className="py-3.5 px-4">Marketplace</th>
                 <th className="py-3.5 px-4 text-center">Status</th>
+                <th className="py-3.5 px-4 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 text-gray-800">
@@ -412,6 +449,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   <td className="py-3.5 px-4 text-center whitespace-nowrap">
                     {getStatusBadge(item.status, item.available)}
                   </td>
+
+                  {/* Actions */}
+                  <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdjustingItem(item);
+                        setNewStockValue(String(item.totalStock));
+                      }}
+                      className="px-2.5 py-1 text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Boxes className="w-3.5 h-3.5" />
+                      <span>Adjust Stock</span>
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -466,9 +518,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <span className="text-[11px] text-gray-500 bg-gray-100 px-2 py-0.5 rounded">
                   {item.marketplace}
                 </span>
-                {item.category && (
-                  <span className="text-[11px] text-gray-400">{item.category}</span>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdjustingItem(item);
+                    setNewStockValue(String(item.totalStock));
+                  }}
+                  className="px-2.5 py-1 text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-md inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Boxes className="w-3.5 h-3.5" />
+                  <span>Adjust Stock</span>
+                </button>
               </div>
             </div>
           ))}
@@ -495,6 +555,98 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Adjust Inventory Stock Modal */}
+      {adjustingItem && (
+        <div className="fixed inset-0 z-50 overflow-y-auto">
+          <div
+            className="fixed inset-0 bg-gray-900/40 backdrop-blur-xs transition-opacity"
+            onClick={() => setAdjustingItem(null)}
+          />
+          <div className="min-h-full flex items-center justify-center p-4">
+            <div className="relative bg-white rounded-xl max-w-md w-full p-6 shadow-xl border border-gray-200 z-10 animate-in fade-in zoom-in-95 duration-150 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
+                    <Boxes className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-gray-900">Adjust Inventory Stock</h3>
+                    <p className="text-xs text-gray-500 font-mono">SKU: {adjustingItem.sku}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAdjustingItem(null)}
+                  className="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3 bg-gray-50 rounded-lg border border-gray-200 text-xs space-y-1">
+                <div className="font-semibold text-gray-900">{adjustingItem.product}</div>
+                <div className="text-gray-500">Marketplace: {adjustingItem.marketplace} • Reserved: {adjustingItem.reserved} units</div>
+              </div>
+
+              <form onSubmit={handleSaveStock} className="space-y-4">
+                <div>
+                  <label htmlFor="newStockInput" className="block text-xs font-semibold text-gray-700 mb-1">
+                    Total Warehouse Stock Units <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    id="newStockInput"
+                    type="number"
+                    min="0"
+                    required
+                    value={newStockValue}
+                    onChange={(e) => setNewStockValue(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  />
+                </div>
+
+                {/* Quick Increment Chips */}
+                <div>
+                  <span className="text-[11px] font-medium text-gray-500 block mb-1.5">Quick Adjust:</span>
+                  <div className="flex items-center gap-2">
+                    {[10, 25, 50, 100].map((inc) => (
+                      <button
+                        key={inc}
+                        type="button"
+                        onClick={() => {
+                          const current = parseInt(newStockValue, 10) || 0;
+                          setNewStockValue(String(current + inc));
+                        }}
+                        className="px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-md border border-indigo-200 cursor-pointer"
+                      >
+                        +{inc}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAdjustingItem(null)}
+                    className="px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-100 rounded-lg border border-gray-200 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isUpdatingStock}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
+                  >
+                    {isUpdatingStock ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                    <span>Save New Stock</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

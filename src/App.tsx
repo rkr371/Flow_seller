@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Store, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { NavItemKey, SellerProfile } from './types';
 import { LoginPage } from './components/LoginPage';
 import { Header } from './components/Header';
@@ -20,14 +20,55 @@ import { SettingsView } from './components/SettingsView';
 import { ComingSoonView } from './components/ComingSoonView';
 import { BottomNavBar } from './components/BottomNavBar';
 import { getCurrentUser, logoutUser } from './services/api';
+import { UtrajIntroScreen } from './components/UtrajIntroScreen';
+import { UtrajLogo } from './components/UtrajLogo';
 
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [sellerProfile, setSellerProfile] = useState<SellerProfile | null>(null);
   const [currentTab, setCurrentTab] = useState<NavItemKey>('Dashboard');
+  const [targetListingProductId, setTargetListingProductId] = useState<string | undefined>(undefined);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [showIntro, setShowIntro] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return sessionStorage.getItem('utraj_intro_seen') !== 'true';
+    }
+    return true;
+  });
+  const [isReplayingIntro, setIsReplayingIntro] = useState<boolean>(false);
+  const [selectedMarketplace, setSelectedMarketplace] = useState<
+    'amazon' | 'flipkart' | 'meesho' | 'shopify' | null
+  >(null);
+
+  // URL Hash routing for /marketplaces/amazon, /marketplaces/flipkart, etc.
+  useEffect(() => {
+    const handleHash = () => {
+      const hash = window.location.hash;
+      if (hash.startsWith('#/marketplaces/')) {
+        const code = hash.replace('#/marketplaces/', '').toLowerCase();
+        if (['amazon', 'flipkart', 'meesho', 'shopify'].includes(code)) {
+          setSelectedMarketplace(code as any);
+          setCurrentTab('Marketplaces');
+        }
+      } else if (hash === '#/marketplaces') {
+        setSelectedMarketplace(null);
+        setCurrentTab('Marketplaces');
+      }
+    };
+    handleHash();
+    window.addEventListener('hashchange', handleHash);
+    return () => window.removeEventListener('hashchange', handleHash);
+  }, []);
+
+  const handleNavigateToMarketplace = (code: 'amazon' | 'flipkart' | 'meesho' | 'shopify') => {
+    setSelectedMarketplace(code);
+    setCurrentTab('Marketplaces');
+    if (typeof window !== 'undefined') {
+      window.location.hash = `/marketplaces/${code}`;
+    }
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -81,16 +122,16 @@ export default function App() {
   // 1. Session Restoration Loading Screen
   if (isAuthLoading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-md">
-            <Store className="w-6 h-6 animate-pulse" />
-          </div>
-          <div className="flex items-center gap-2 text-sm font-medium text-gray-700">
-            <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
-            <span>Verifying seller session...</span>
-          </div>
-          <p className="text-xs text-gray-400">FlowSeller AI • Unified Commerce</p>
+      <div
+        style={{
+          background: 'radial-gradient(circle at center, #1F4E78 0%, #15395b 45%, #0b1f33 100%)',
+        }}
+        className="min-h-screen flex flex-col items-center justify-center p-4 text-white"
+      >
+        <UtrajLogo variant="full" size={200} glow />
+        <div className="flex items-center gap-2 text-xs font-mono text-cyan-300 mt-6 tracking-wider uppercase">
+          <Loader2 className="w-4 h-4 animate-spin text-[#00BCD4]" />
+          <span>INITIALIZING UTRAJ SELLER DESK...</span>
         </div>
       </div>
     );
@@ -98,7 +139,29 @@ export default function App() {
 
   // 2. Unauthenticated State
   if (!isAuthenticated || !sellerProfile) {
-    return <LoginPage onLogin={handleLogin} />;
+    return (
+      <>
+        {showIntro && (
+          <UtrajIntroScreen
+            onComplete={() => {
+              setShowIntro(false);
+              setIsReplayingIntro(false);
+              try {
+                sessionStorage.setItem('utraj_intro_seen', 'true');
+              } catch {}
+            }}
+            isReplay={isReplayingIntro}
+          />
+        )}
+        <LoginPage
+          onLogin={handleLogin}
+          onReplayIntro={() => {
+            setIsReplayingIntro(true);
+            setShowIntro(true);
+          }}
+        />
+      </>
+    );
   }
 
   const renderMainContent = () => {
@@ -108,6 +171,7 @@ export default function App() {
           <DashboardView
             searchQuery={searchQuery}
             onNavigateToTab={(tab) => setCurrentTab(tab)}
+            onNavigateToMarketplace={handleNavigateToMarketplace}
             onClearSearch={() => setSearchQuery('')}
           />
         );
@@ -129,7 +193,10 @@ export default function App() {
         return (
           <ProductsView
             globalSearchQuery={searchQuery}
-            onNavigateToListings={() => setCurrentTab('Listings')}
+            onNavigateToListings={(pid) => {
+              setTargetListingProductId(pid);
+              setCurrentTab('Listings');
+            }}
             onSearchChange={(q) => setSearchQuery(q)}
           />
         );
@@ -137,12 +204,23 @@ export default function App() {
         return (
           <ListingsView
             globalSearchQuery={searchQuery}
+            initialProductId={targetListingProductId}
             onNavigateToProducts={() => setCurrentTab('Products')}
             onSearchChange={(q) => setSearchQuery(q)}
           />
         );
       case 'Marketplaces':
-        return <MarketplacesView />;
+        return (
+          <MarketplacesView
+            initialMarketplace={selectedMarketplace}
+            onNavigateToTab={(tab) => {
+              if (tab !== 'Marketplaces') {
+                setSelectedMarketplace(null);
+              }
+              setCurrentTab(tab);
+            }}
+          />
+        );
       case 'Analytics':
         return (
           <AnalyticsView
@@ -172,7 +250,21 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col font-sans">
+    <div className="min-h-screen bg-[#F5F7FA] flex flex-col font-sans">
+      {/* Animated UTRAJ Intro Overlay */}
+      {showIntro && (
+        <UtrajIntroScreen
+          onComplete={() => {
+            setShowIntro(false);
+            setIsReplayingIntro(false);
+            try {
+              sessionStorage.setItem('utraj_intro_seen', 'true');
+            } catch {}
+          }}
+          isReplay={isReplayingIntro}
+        />
+      )}
+
       {/* Top Header */}
       <Header
         sellerProfile={sellerProfile}
@@ -182,6 +274,10 @@ export default function App() {
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         onNavigateToTab={(tab) => setCurrentTab(tab)}
+        onReplayIntro={() => {
+          setIsReplayingIntro(true);
+          setShowIntro(true);
+        }}
       />
 
       {/* Main Layout Body */}

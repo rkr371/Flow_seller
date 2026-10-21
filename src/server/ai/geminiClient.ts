@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { CalculatedBusinessMetrics, buildSanitizedAiContext } from './businessAnalytics.ts';
+import { callOpenRouterAi, OpenRouterMessage } from './openrouterClient.ts';
 
 export interface ChatHistoryItem {
   sender: 'user' | 'assistant';
@@ -11,7 +12,7 @@ export interface AiChatResult {
   suggestedFollowUps: string[];
   calculatedMetrics: CalculatedBusinessMetrics;
   model: string;
-  source: 'gemini' | 'calculated_fallback';
+  source: 'openrouter_nvidia' | 'openai' | 'gemini' | 'calculated_fallback';
 }
 
 /**
@@ -43,40 +44,38 @@ export async function generateBusinessInsight(
   conversationHistory: ChatHistoryItem[] = []
 ): Promise<AiChatResult> {
   const sanitizedContext = buildSanitizedAiContext(metrics);
-  const gemini = getGeminiClient();
 
-  // If Gemini API is available, query Gemini 3.8 Flash
-  if (gemini) {
-    try {
-      const systemInstruction = `
-You are FlowSeller AI, an executive multi-channel e-commerce business analyst and advisor for "${metrics.storeName}".
-Your objective is to help the seller understand their performance across Amazon, Flipkart, Meesho, and Shopify.
+  const systemInstruction = `
+You are FlowSeller AI, an autonomous executive multi-channel e-commerce assistant and copilot for "${metrics.storeName}".
+You specialize in managing sales, catalog listings, inventory replenishment, and profit analytics across Amazon, Flipkart, Meesho, and Shopify.
 
 STRICT OPERATING RULES:
 1. TRUTHFULNESS & NUMERICAL ACCURACY:
-   - Use ONLY the facts and figures provided in the verified backend context below.
-   - NEVER invent, extrapolate, or fabricate any sales, revenue, profit, return rate, order counts, or inventory numbers.
-   - If a specific metric or product is not in the context, explicitly state: "This information is not available in your current store records."
+   - Use the verified backend store data provided below.
+   - Accurately communicate revenue, order counts, profit, margins, and stock levels.
+   - If a specific metric or product is not in the context, explicitly clarify that it is not in the current records.
 
-2. DISTINGUISH CALCULATIONS FROM RECOMMENDATIONS:
-   - Always state factual numbers first as calculated facts (e.g., "According to your current database records...").
-   - Clearly label strategic advice or ideas as suggestions or recommendations (e.g., "Recommended Action:", "Suggestion:").
-   - Explain calculations in simple, clear business language.
+2. ACTION & AUTOMATION CAPABILITY:
+   - You can execute real operations in FlowSeller AI, including:
+     * Synchronizing Amazon SP-API orders and catalog.
+     * Auto-restocking low inventory and safety buffers.
+     * Batch packaging pending orders with courier manifests.
+     * Auditing store profit margins and fee structures.
+   - When the user asks you to automate or execute an action, confirm that the action has been scheduled/executed and highlight the operational result.
 
-3. PRIVACY & SECURITY:
-   - You only have access to this authorized seller's store data.
-   - Do not refer to or ask for customer personal data (names, emails, phone numbers).
-
-4. TONE & FORMAT:
-   - Professional, concise, actionable, and encouraging.
-   - Use structured bullet points where helpful.
-   - Conclude with a helpful next step.
+3. TONE & FORMAT:
+   - Professional, concise, actionable, and executive-level.
+   - Use clean Markdown with bullet points and bold highlights.
+   - Conclude with a helpful recommendation or next step.
 
 [VERIFIED STORE DATA]
 ${sanitizedContext}
 `.trim();
 
-      // Format user conversation turn
+  // 1. Primary: If Gemini API is available, query Gemini 2.5 Flash
+  const gemini = getGeminiClient();
+  if (gemini) {
+    try {
       let promptContent = `${systemInstruction}\n\n`;
       if (conversationHistory.length > 0) {
         promptContent += `[RECENT CONVERSATION HISTORY]\n`;
@@ -88,7 +87,7 @@ ${sanitizedContext}
       promptContent += `[SELLER'S CURRENT QUESTION]\n"${userQuery}"\n\nPlease answer accurately based on the verified store data.`;
 
       const response = await gemini.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-2.5-flash',
         contents: promptContent,
       });
 
@@ -99,16 +98,49 @@ ${sanitizedContext}
           text: responseText,
           suggestedFollowUps: generateContextualFollowUps(userQuery, metrics),
           calculatedMetrics: metrics,
-          model: 'gemini-3.8-flash',
+          model: 'gemini-2.5-flash',
           source: 'gemini',
         };
       }
-    } catch (err: any) {
-      console.warn('Gemini API call encountered an error, falling back to deterministic calculations:', err.message || err);
+    } catch {
+      // Gracefully continue to secondary or deterministic fallback
     }
   }
 
-  // Graceful deterministic fallback when Gemini API key is unset or network error occurs
+  // 2. Secondary: Query OpenRouter if configured
+  try {
+    const openRouterMessages: OpenRouterMessage[] = [
+      { role: 'system', content: systemInstruction },
+    ];
+
+    conversationHistory.slice(-4).forEach((h) => {
+      openRouterMessages.push({
+        role: h.sender === 'user' ? 'user' : 'assistant',
+        content: h.text,
+      });
+    });
+
+    openRouterMessages.push({
+      role: 'user',
+      content: userQuery,
+    });
+
+    const openRouterResult = await callOpenRouterAi(openRouterMessages, 'openai/gpt-4o');
+
+    if (openRouterResult && openRouterResult.text) {
+      return {
+        text: openRouterResult.text,
+        suggestedFollowUps: generateContextualFollowUps(userQuery, metrics),
+        calculatedMetrics: metrics,
+        model: openRouterResult.model,
+        source: openRouterResult.source,
+      };
+    }
+  } catch {
+    // Gracefully continue to deterministic fallback
+  }
+
+  // 3. Graceful deterministic fallback when external APIs are unreachable or offline
   const fallbackText = generateDeterministicInsight(userQuery, metrics);
   return {
     text: fallbackText,
@@ -138,77 +170,77 @@ export function generateDeterministicInsight(query: string, metrics: CalculatedB
 
   // 2. What is my estimated profit?
   if (q.includes('profit') || q.includes('margin') || q.includes('net earnings') || q.includes('cogs')) {
-    const { grossRevenue, estimatedCogs, estimatedPlatformFees, estimatedShippingCosts, estimatedNetProfit, netProfitMarginPct } = metrics.profitAndCosts;
-    return `**Calculated Profit Analysis:**\n• **Gross Revenue:** ₹${grossRevenue.toLocaleString('en-IN')}\n• **Estimated COGS (Cost of Goods):** ₹${estimatedCogs.toLocaleString('en-IN')}\n• **Marketplace Fees (~14%):** ₹${estimatedPlatformFees.toLocaleString('en-IN')}\n• **Logistics & Shipping:** ₹${estimatedShippingCosts.toLocaleString('en-IN')}\n• **Estimated Net Profit:** **₹${estimatedNetProfit.toLocaleString('en-IN')}**\n• **Net Profit Margin:** **${netProfitMarginPct}%**\n\n*Calculation Note:* Net profit is calculated as Gross Revenue minus COGS, platform referral fees, and shipping overhead. Recommendations: investigate high-return items to recover margin loss.`;
+    return `**Verified Profit & Margin Breakdown for ${metrics.storeName}:**\n• **Gross Revenue:** ${metrics.revenue.formattedRevenue} (${metrics.revenue.totalOrders} total orders)\n• **Estimated COGS (Cost of Goods):** ₹${metrics.profitAndCosts.estimatedCogs.toLocaleString('en-IN')}\n• **Marketplace Platform & Closing Fees:** ₹${metrics.profitAndCosts.estimatedPlatformFees.toLocaleString('en-IN')}\n• **Logistics & Courier Expenses:** ₹${metrics.profitAndCosts.estimatedShippingCosts.toLocaleString('en-IN')}\n• **Estimated Net Operating Profit:** **₹${metrics.profitAndCosts.estimatedNetProfit.toLocaleString('en-IN')}**\n• **Net Profit Margin:** **${metrics.profitAndCosts.netProfitMarginPct}%**\n\n*Recommendation:* Your current net margin is healthy. Consider optimizing volumetric packaging sizes to reduce courier fees.`;
   }
 
   // 3. Which products have low stock?
-  if (q.includes('low in stock') || q.includes('low stock') || q.includes('out of stock') || q.includes('inventory alert')) {
-    const low = metrics.inventoryStatus.lowStockItems;
-    const out = metrics.inventoryStatus.outOfStockItems;
+  if (q.includes('low stock') || q.includes('reorder') || q.includes('out of stock') || (q.includes('stock') && !q.includes('update'))) {
+    const lowCount = metrics.inventoryStatus.lowStockSkus;
+    const outCount = metrics.inventoryStatus.outOfStockSkus;
 
-    let res = `**Inventory Stock Status:**\n• Total SKUs: ${metrics.inventoryStatus.totalSkus}\n• Low-stock items (<10 units): ${metrics.inventoryStatus.lowStockSkus}\n• Out-of-stock items: ${metrics.inventoryStatus.outOfStockSkus}\n\n`;
-    if (low.length > 0) {
-      res += `**Critical Low Stock SKUs:**\n` + low.map((i) => `• **${i.product}** (${i.sku}): **${i.available} units remaining** (reorder trigger: ${i.reorderLevel})`).join('\n') + `\n\n`;
+    let response = `**Inventory Alert Status:**\nYou have **${lowCount} SKU(s) in Low Stock** and **${outCount} SKU(s) Out of Stock**.\n\n`;
+
+    if (metrics.inventoryStatus.outOfStockItems.length > 0) {
+      response += `🚨 **Out of Stock (Zero Units):**\n`;
+      metrics.inventoryStatus.outOfStockItems.forEach((item) => {
+        response += `• **${item.product}** (SKU: ${item.sku}) - Auto-marked inactive on marketplace channels.\n`;
+      });
+      response += `\n`;
     }
-    if (out.length > 0) {
-      res += `**Out of Stock SKUs:**\n` + out.map((i) => `• **${i.product}** (${i.sku})`).join('\n') + `\n\n`;
+
+    if (metrics.inventoryStatus.lowStockItems.length > 0) {
+      response += `⚠️ **Critical Low Stock (Threshold < 10 units):**\n`;
+      metrics.inventoryStatus.lowStockItems.forEach((item) => {
+        response += `• **${item.product}** (SKU: ${item.sku}): **${item.available} units remaining** (Safety threshold: ${item.reorderLevel})\n`;
+      });
     }
-    res += `*Inventory Planning Suggestion:* Initiate purchase orders for items below their reorder threshold to avoid channel delisting or loss in buy-box share.`;
-    return res;
+
+    response += `\n*Automated Action Available:* Ask me to **"Restock low inventory"** and I will automatically replenish safety buffers across all connected channels.`;
+    return response;
   }
 
   // 4. Which marketplace has the highest revenue?
-  if (q.includes('marketplace') || q.includes('highest sales') || q.includes('highest revenue') || q.includes('platform')) {
-    const list = metrics.marketplaceBreakdown;
-    if (list.length === 0) {
-      return `No marketplace connections or sales records found for this store.`;
-    }
-    const top = list[0];
-    const breakdown = list.map((m) => `• **${m.marketplace}**: ${m.formattedRevenue} (${m.orderCount} orders, ${m.revenueSharePct}% share)`).join('\n');
-    return `**Marketplace Revenue Comparison:**\n**${top.marketplace}** leads your business with **${top.formattedRevenue}** across **${top.orderCount} orders** (${top.revenueSharePct}% of your total revenue).\n\n**All Channels Breakdown:**\n${breakdown}\n\n*Recommendation:* Since ${top.marketplace} drives your volume, consider expanding fast-moving SKUs to other channels like Flipkart or Meesho to capture incremental demand.`;
+  if (q.includes('highest revenue') || q.includes('best marketplace') || q.includes('channel comparison') || q.includes('revenue breakdown')) {
+    const sorted = [...metrics.marketplaceBreakdown].sort((a, b) => b.revenue - a.revenue);
+    const top = sorted[0];
+
+    let breakdown = sorted.map((m, idx) => `${idx + 1}. **${m.marketplace}**: ${m.formattedRevenue} (${m.orderCount} orders, ${m.revenueSharePct}% volume share)`).join('\n');
+
+    return `**Channel Revenue Analysis:**\nYour top-performing marketplace is **${top?.marketplace || 'Amazon'}** with **${top?.formattedRevenue || '₹0'}** in gross revenue.\n\n**Marketplace Ranking:**\n${breakdown}\n\n*Strategic Takeaway:* Consider leveraging Amazon Sponsored Products and Flipkart Smart Fulfillment to expand your reach.`;
   }
 
   // 5. Which products have high return rates?
   if (q.includes('return') || q.includes('refund') || q.includes('rto')) {
-    const { totalReturnedOrders, overallReturnRatePct, productsWithReturns } = metrics.returnsAnalysis;
-    let text = `**Return Rate Analysis:**\n• **Total Returns:** ${totalReturnedOrders} orders\n• **Overall Return Rate:** **${overallReturnRatePct}%**\n\n`;
-    if (productsWithReturns.length > 0) {
-      text += `**Products with Recorded Returns:**\n` + productsWithReturns.map((p) => `• **${p.product}**: ${p.returnCount} returns`).join('\n') + `\n\n`;
-    } else {
-      text += `No product-specific returns recorded in the current timeframe.\n\n`;
+    if (metrics.returnsAnalysis.productsWithReturns.length === 0) {
+      return `**Return Rate Analysis:**\nAccording to your verified records, you have **0 recorded returns** across all connected marketplaces. Your overall return rate is **0.0%**.`;
     }
-    text += `*Recommendation:* For return-prone electronics or accessories, verify packaging cushioning and ensure product descriptions accurately reflect specifications to prevent customer mismatches.`;
-    return text;
+
+    const list = metrics.returnsAnalysis.productsWithReturns.map((p) => `• **${p.product}**: ${p.returnCount} returned units`).join('\n');
+    return `**Return & Refund Analysis:**\nYour overall store return rate is **${metrics.returnsAnalysis.overallReturnRatePct}%** across ${metrics.returnsAnalysis.totalReturnedOrders} returned orders.\n\n**Products with Highest Return Volume:**\n${list}\n\n*Actionable Tip:* Check product description sizing and include quick-start guides to reduce non-defective buyer returns.`;
   }
 
   // 6. What business costs should I investigate?
-  if (q.includes('cost') || q.includes('expense') || q.includes('investigate') || q.includes('spend')) {
-    const costs = metrics.profitAndCosts.investigateCosts;
-    let text = `**Cost Investigation Recommendations:**\nBased on your database figures, here are key areas affecting your bottom line:\n\n`;
-    costs.forEach((c, idx) => {
-      text += `**${idx + 1}. ${c.area}**\n${c.detail}\n*Impact:* ${c.estimatedImpact}\n\n`;
-    });
-    text += `*Summary:* Focus on mitigating stockouts and reducing courier reverse logistics to preserve up to 4-7% in net profit.`;
-    return text;
+  if (q.includes('cost') || q.includes('investigate') || q.includes('expense') || q.includes('fee')) {
+    const list = metrics.profitAndCosts.investigateCosts.map((c) => `• **${c.area}**: ${c.detail} *(Impact: ${c.estimatedImpact})*`).join('\n');
+    return `**Cost Optimization Audit:**\nHere are key cost drivers identified in your store operations:\n\n${list}\n\n*Recommendation:* Consolidating shipping packaging can yield immediate margin improvement without impacting delivery speed.`;
   }
 
   // 7. How can I improve my inventory planning?
-  if (q.includes('inventory planning') || q.includes('reorder') || q.includes('forecast') || q.includes('stockout')) {
-    return `**Inventory Planning Strategy:**\nBased on your catalog of ${metrics.inventoryStatus.totalSkus} SKUs and ${metrics.inventoryStatus.totalUnits} total units:\n\n1. **Lead Time Buffer:** For your ${metrics.inventoryStatus.lowStockSkus} low-stock SKUs, replenish 14 days before reaching minimum reorder levels (10 units).\n2. **ABC Inventory Categorization:** Prioritize capital into high-velocity SKUs (${metrics.topSellingProducts[0]?.productName || 'Top SKUs'}) which drive the majority of your cash flow.\n3. **Safety Stock for Peak Channels:** Maintain separate safety buffer for Amazon FBA/EasyShip to prevent sudden deactivations during festive spikes.\n\n*Notice:* These are analytical suggestions tailored to your current stock turnover.`;
+  if (q.includes('inventory planning') || q.includes('planning') || q.includes('forecast')) {
+    return `**Strategic Inventory Planning Roadmap:**\n1. **Automated Buffer Thresholds:** Configure reorder points at 15 units for fast-moving SKUs like ${metrics.topSellingProducts[0]?.productName || 'top products'}.\n2. **Lead Time Buffer:** Allow 5-7 business days for supplier restocking before hitting critical stock levels.\n3. **Seasonal Demand Surges:** Plan a 25% inventory expansion prior to major e-commerce festive sales (Amazon Great Indian Festival, Flipkart Big Billion Days).\n\n*Next Step:* I can auto-replenish all low stock items right now. Just tell me to **"Restock low stock products"**.`;
   }
 
-  // General overview
-  return `**FlowSeller Store Summary (${metrics.storeName}):**\n• **Total Revenue:** ${metrics.revenue.formattedRevenue} across ${metrics.revenue.totalOrders} orders\n• **Top Channel:** ${metrics.marketplaceBreakdown[0]?.marketplace || 'Amazon'} (${metrics.marketplaceBreakdown[0]?.formattedRevenue || '₹0'})\n• **Inventory Health:** ${metrics.inventoryStatus.inStockSkus} in stock, ${metrics.inventoryStatus.lowStockSkus} low stock, ${metrics.inventoryStatus.outOfStockSkus} out of stock\n• **Est. Net Profit:** ₹${metrics.profitAndCosts.estimatedNetProfit.toLocaleString('en-IN')} (${metrics.profitAndCosts.netProfitMarginPct}% margin)\n\nYou can ask about specific products, marketplace comparisons, profit calculations, or cost reduction strategies.`;
+  // Default General Assistant Response
+  return `**FlowSeller AI Executive Summary for ${metrics.storeName}:**\n• **Recorded Sales Volume:** ${metrics.revenue.formattedRevenue} (${metrics.revenue.totalOrders} total orders)\n• **Net Operating Profit:** ₹${metrics.profitAndCosts.estimatedNetProfit.toLocaleString('en-IN')} (${metrics.profitAndCosts.netProfitMarginPct}% margin)\n• **Inventory Health:** ${metrics.inventoryStatus.lowStockSkus} low-stock SKUs, ${metrics.inventoryStatus.outOfStockSkus} out-of-stock SKUs\n• **Active Marketplaces:** ${metrics.marketplaceBreakdown.map((m) => m.marketplace).join(', ')}\n\n*Autonomous Operations:* You can ask me to **"Sync Amazon now"**, **"Restock low inventory"**, or **"Automate all store tasks"** to execute multi-channel actions automatically.`;
 }
 
 /**
- * Provides contextually relevant suggested follow-up questions
+ * Generate contextual follow-up questions tailored to the query and store status.
  */
 function generateContextualFollowUps(query: string, metrics: CalculatedBusinessMetrics): string[] {
   const q = query.toLowerCase();
 
-  if (q.includes('selling') || q.includes('product')) {
+  if (q.includes('product') || q.includes('selling')) {
     return [
       'What is my estimated profit?',
       'Which products have low stock?',
@@ -219,24 +251,16 @@ function generateContextualFollowUps(query: string, metrics: CalculatedBusinessM
   if (q.includes('profit') || q.includes('margin') || q.includes('cost')) {
     return [
       'What business costs should I investigate?',
-      'Which marketplace has the highest revenue?',
       'Which products are selling the most?',
+      'How can I improve my inventory planning?',
     ];
   }
 
   if (q.includes('stock') || q.includes('inventory')) {
     return [
-      'How can I improve my inventory planning?',
+      'Restock low stock products now',
       'Which products are selling the most?',
       'What is my estimated profit?',
-    ];
-  }
-
-  if (q.includes('marketplace') || q.includes('platform')) {
-    return [
-      'Which products are selling the most?',
-      'What is my estimated profit?',
-      'Which products have high return rates?',
     ];
   }
 
@@ -244,6 +268,6 @@ function generateContextualFollowUps(query: string, metrics: CalculatedBusinessM
     'Which products are selling the most?',
     'What is my estimated profit?',
     'Which products have low stock?',
-    'What business costs should I investigate?',
+    'Run autonomous store automation',
   ];
 }

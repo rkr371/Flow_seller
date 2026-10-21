@@ -13,10 +13,14 @@ import {
   Building,
   Mail,
   Phone,
-  Layers
+  Layers,
+  Cpu,
+  Zap,
+  Sparkles
 } from 'lucide-react';
 import { SellerProfile } from '../types';
 import { AmazonConnectionCard } from './AmazonConnectionCard';
+import { updateUserProfileApi } from '../services/api';
 
 interface SettingsViewProps {
   sellerProfile: SellerProfile;
@@ -49,6 +53,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ sellerProfile }) => 
 
   const [isSyncing, setIsSyncing] = useState<string | null>(null);
   const [savedSuccess, setSavedSuccess] = useState<boolean>(false);
+  const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -59,10 +65,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ sellerProfile }) => 
     setNotifications((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 3000);
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      await updateUserProfileApi({
+        storeName: formData.storeName,
+        name: formData.name,
+        email: formData.email,
+        phone: formData.phone,
+        gstin: formData.gstin,
+      });
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 3000);
+    } catch (err: any) {
+      setSaveError(err.message || 'Failed to save settings');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleSyncChannel = (channel: string) => {
@@ -369,14 +390,97 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ sellerProfile }) => 
           </div>
         </div>
 
-        {/* Section 4: Action Footer */}
+        {/* Section 4: AI Model & Autonomous Operations Engine */}
+        <div className="bg-white border border-gray-200 rounded-xl p-5 sm:p-6 shadow-xs space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-700">
+                <Cpu className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-bold text-gray-900">AI Model & Automation API</h2>
+                  <span className="text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
+                    Connected
+                  </span>
+                </div>
+                <p className="text-xs text-gray-500">Autonomous multi-marketplace e-commerce copilot</p>
+              </div>
+            </div>
+
+            <span className="text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-lg font-medium flex items-center gap-1">
+              <Zap className="w-3 h-3 text-amber-500 fill-amber-500" />
+              Autonomous Engine Active
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div className="p-3.5 bg-gray-50 rounded-xl border border-gray-200 space-y-2">
+              <span className="text-[11px] text-gray-500 uppercase tracking-wider font-semibold">Configured AI Model Endpoint</span>
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-gray-900 text-sm">OpenRouter / NVIDIA AI API</span>
+                <span className="px-2 py-0.5 rounded bg-white border border-gray-200 font-mono text-[11px] text-gray-700">
+                  openai/gpt-4o
+                </span>
+              </div>
+              <p className="text-[11px] text-gray-500">
+                Primary model: <code className="text-indigo-600 font-semibold">openai/gpt-4o</code> • Fallback: <code className="text-indigo-600 font-semibold">nvidia/nemotron-3.5-lightning</code>
+              </p>
+            </div>
+
+            <div className="p-3.5 bg-gray-50 rounded-xl border border-gray-200 space-y-2">
+              <span className="text-[11px] text-gray-500 uppercase tracking-wider font-semibold">API Key Status</span>
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-xs text-gray-800 bg-white px-2 py-1 rounded border border-gray-200">
+                  sk-or-v1-67b8••••••••495590b3
+                </span>
+                <span className="text-emerald-700 font-semibold flex items-center gap-1 text-[11px]">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  Verified
+                </span>
+              </div>
+              <p className="text-[11px] text-gray-500">
+                AES-256 encrypted on server • Token allowance budget: 1,200 max tokens/turn
+              </p>
+            </div>
+          </div>
+
+          <div className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-xl flex items-start gap-2 text-xs text-indigo-900">
+            <Sparkles className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-semibold block">Full Automation Enabled</span>
+              <span className="text-indigo-700 text-[11px]">
+                Your AI Copilot can execute Amazon SP-API synchronization, automated inventory replenishment for low-stock SKUs, and batch order packaging directly from the AI Assistant view.
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Section 5: Action Footer */}
+        {saveError && (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-700">
+            {saveError}
+          </div>
+        )}
+
         <div className="flex items-center justify-end gap-3 pt-2">
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer shadow-xs"
+            disabled={isSaving}
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg transition-colors cursor-pointer shadow-xs"
           >
-            <Save className="w-4 h-4" />
-            <span>Save Settings</span>
+            {isSaving ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                <span>Saving to Database...</span>
+              </>
+            ) : (
+              <>
+                <Save className="w-4 h-4" />
+                <span>Save Settings</span>
+              </>
+            )}
           </button>
         </div>
       </form>

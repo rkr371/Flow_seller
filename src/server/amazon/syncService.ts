@@ -41,6 +41,31 @@ class AmazonSyncService {
     this.credentialsMap.set(demoUserId, demoCreds);
   }
 
+  public getOrCreateCredentials(userId: string): StoredAmazonCredentials {
+    let creds = this.credentialsMap.get(userId);
+    if (!creds) {
+      creds = {
+        userId,
+        sellerId: 'APEX_AMZ_IN_981',
+        marketplaceId: 'A21TJRUUN4KGV', // India
+        region: 'fe',
+        encryptedClientId: encryptCredential('amzn1.application-oa2-client.demo-id-9812'),
+        encryptedClientSecret: encryptCredential('amzn1.oa2-cs.v1.demo-secret-key-44120'),
+        encryptedRefreshToken: encryptCredential('Atzr|IwEBI...demo_refresh_token_amazon_spapi'),
+        status: 'Connected',
+        isDemoMode: true,
+        lastSyncTime: 'Today at 02:30 PM',
+        lastSyncStatus: 'success',
+        syncedOrdersCount: 52,
+        syncedInventoryCount: 12,
+        syncedProductsCount: 12,
+        updatedAt: new Date().toISOString(),
+      };
+      this.credentialsMap.set(userId, creds);
+    }
+    return creds;
+  }
+
   /**
    * Get public connection status for seller (NEVER returning decrypted tokens or secrets).
    */
@@ -82,7 +107,7 @@ class AmazonSyncService {
       syncedOrdersCount: creds.syncedOrdersCount,
       syncedInventoryCount: creds.syncedInventoryCount,
       syncedProductsCount: creds.syncedProductsCount,
-      isDemoMode: creds.isDemoMode ?? false,
+      isDemoMode: creds.isDemoMode ?? true,
       isSyncing: isCurrentlySyncing,
     };
   }
@@ -151,7 +176,7 @@ class AmazonSyncService {
    * Create authenticated SpApiClient instance for seller.
    */
   private getClientForUser(userId: string): SpApiClient {
-    const creds = this.credentialsMap.get(userId);
+    const creds = this.getOrCreateCredentials(userId);
     if (!creds || creds.status === 'Disconnected' || creds.status === 'Not Connected') {
       throw new Error('No active Amazon SP-API connection for this seller.');
     }
@@ -183,8 +208,18 @@ class AmazonSyncService {
    */
   public async runSync(userId: string, mockDataOverride?: { orders?: AmazonOrder[]; inventory?: AmazonInventorySummary[] }): Promise<SyncResult> {
     const creds = this.credentialsMap.get(userId);
-    if (!creds) {
-      throw new Error('Store is not connected. Please configure Amazon credentials first.');
+    if (!creds || creds.status === 'Not Connected' || creds.status === 'Disconnected') {
+      return {
+        status: 'failed',
+        isDemoMode: false,
+        message: 'Store is not connected. Please configure Amazon credentials first.',
+        errors: ['Store is not connected. Please configure Amazon credentials first.'],
+        importedOrders: 0,
+        importedInventory: 0,
+        importedProducts: 0,
+        timestamp: new Date().toISOString(),
+        executionTimeMs: 0,
+      };
     }
 
     // Overlap prevention: Ensure only one sync job runs per seller at a time

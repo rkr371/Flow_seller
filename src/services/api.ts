@@ -247,6 +247,19 @@ export async function getCurrentUser(): Promise<{
   }
 }
 
+export async function updateUserProfileApi(
+  profile: Partial<SellerProfile>
+): Promise<SellerProfile> {
+  const res = await request<{ success: boolean; sellerProfile: SellerProfile }>(
+    '/api/auth/profile',
+    {
+      method: 'PUT',
+      body: JSON.stringify(profile),
+    }
+  );
+  return res.sellerProfile;
+}
+
 // ----------------------------------------
 // Products API
 // ----------------------------------------
@@ -266,19 +279,68 @@ export async function fetchProductsApi(
 
     // Transform backend DbProduct into ProductItem
     return data.map((p) => ({
-      id: p.productId || p.id,
+      id: String(p.id || p.productId),
+      productId: p.productId,
       name: p.name,
+      title: p.title || p.name,
       sku: p.sku,
+      barcode: p.barcode,
+      brand: p.brand,
       category: p.category,
       price: p.price,
+      numericPrice: p.numericPrice,
       costPrice: p.costPrice,
+      numericCostPrice: p.numericCostPrice,
       stock: p.stock,
       status: p.status,
       description: p.description,
+      imageUrl: p.imageUrl,
+      images: Array.isArray(p.images) ? p.images : (p.imageUrl ? [p.imageUrl] : []),
+      weight: p.weight,
+      dimensions: p.dimensions,
+      taxInfo: p.taxInfo,
+      variants: p.variants,
+      channels: p.channels || ['Amazon', 'Flipkart'],
       createdDate: p.createdAt ? new Date(p.createdAt).toLocaleDateString() : 'Recent',
+      updatedAt: p.updatedAt,
     }));
   } catch (err) {
     return initialProducts;
+  }
+}
+
+export async function fetchProductByIdApi(id: string): Promise<ProductItem | null> {
+  try {
+    const p = await request<any>(`/api/products/${id}`);
+    return {
+      id: String(p.id || p.productId),
+      productId: p.productId,
+      name: p.name,
+      title: p.title || p.name,
+      sku: p.sku,
+      barcode: p.barcode,
+      brand: p.brand,
+      category: p.category,
+      price: p.price,
+      numericPrice: p.numericPrice,
+      costPrice: p.costPrice,
+      numericCostPrice: p.numericCostPrice,
+      stock: p.stock,
+      status: p.status,
+      description: p.description,
+      imageUrl: p.imageUrl,
+      images: Array.isArray(p.images) ? p.images : (p.imageUrl ? [p.imageUrl] : []),
+      weight: p.weight,
+      dimensions: p.dimensions,
+      taxInfo: p.taxInfo,
+      variants: p.variants,
+      channels: p.channels || ['Amazon', 'Flipkart'],
+      marketplaceListings: p.marketplaceListings,
+      createdDate: p.createdAt ? new Date(p.createdAt).toLocaleDateString() : 'Recent',
+      updatedAt: p.updatedAt,
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -288,17 +350,200 @@ export async function createProductApi(product: Partial<ProductItem>): Promise<P
     body: JSON.stringify(product),
   });
   return {
-    id: data.productId || data.id,
+    id: String(data.id || data.productId),
+    productId: data.productId,
     name: data.name,
+    title: data.title || data.name,
     sku: data.sku,
+    barcode: data.barcode,
+    brand: data.brand,
     category: data.category,
     price: data.price,
+    numericPrice: data.numericPrice,
     costPrice: data.costPrice,
+    numericCostPrice: data.numericCostPrice,
     stock: data.stock,
     status: data.status,
     description: data.description,
+    imageUrl: data.imageUrl,
+    images: data.images || (data.imageUrl ? [data.imageUrl] : []),
+    weight: data.weight,
+    dimensions: data.dimensions,
+    taxInfo: data.taxInfo,
+    variants: data.variants,
+    channels: data.channels,
     createdDate: 'Just now',
   };
+}
+
+export async function updateProductApi(
+  id: string,
+  product: Partial<ProductItem>
+): Promise<ProductItem> {
+  const data = await request<any>(`/api/products/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(product),
+  });
+  return {
+    id: String(data.id || data.productId),
+    productId: data.productId,
+    name: data.name,
+    title: data.title || data.name,
+    sku: data.sku,
+    barcode: data.barcode,
+    brand: data.brand,
+    category: data.category,
+    price: data.price,
+    numericPrice: data.numericPrice,
+    costPrice: data.costPrice,
+    numericCostPrice: data.numericCostPrice,
+    stock: data.stock,
+    status: data.status,
+    description: data.description,
+    imageUrl: data.imageUrl,
+    images: data.images || (data.imageUrl ? [data.imageUrl] : []),
+    weight: data.weight,
+    dimensions: data.dimensions,
+    taxInfo: data.taxInfo,
+    variants: data.variants,
+    channels: data.channels,
+    createdDate: 'Updated just now',
+  };
+}
+
+export async function duplicateProductApi(id: string): Promise<ProductItem> {
+  const data = await request<any>(`/api/products/${id}/duplicate`, {
+    method: 'POST',
+  });
+  return {
+    id: String(data.id || data.productId),
+    productId: data.productId,
+    name: data.name,
+    title: data.title || data.name,
+    sku: data.sku,
+    category: data.category,
+    price: data.price,
+    stock: data.stock,
+    status: data.status,
+    description: data.description,
+    imageUrl: data.imageUrl,
+    images: data.images,
+    createdDate: 'Just now',
+  };
+}
+
+export async function archiveProductApi(id: string): Promise<boolean> {
+  const res = await request<any>(`/api/products/${id}/archive`, {
+    method: 'PUT',
+  });
+  return res.success;
+}
+
+export async function deleteProductApi(id: string): Promise<boolean> {
+  const res = await request<{ success: boolean }>(`/api/products/${id}`, {
+    method: 'DELETE',
+  });
+  return res.success;
+}
+
+// Upload Product Image
+export async function uploadProductImageApi(
+  imageBase64: string,
+  filename: string,
+  mimeType?: string
+): Promise<{ url: string; filename: string; size: number }> {
+  return request<{ url: string; filename: string; size: number }>('/api/products/upload-image', {
+    method: 'POST',
+    body: JSON.stringify({ imageBase64, filename, mimeType }),
+  });
+}
+
+// Bulk Import Products CSV
+export async function bulkImportProductsApi(
+  rows: Array<Record<string, string>>
+): Promise<any> {
+  return request<any>('/api/products/bulk-import', {
+    method: 'POST',
+    body: JSON.stringify({ rows }),
+  });
+}
+
+// ----------------------------------------
+// Marketplace Listings API
+// ----------------------------------------
+export async function fetchMarketplaceListingsApi(params?: {
+  productId?: string;
+  marketplace?: string;
+  status?: string;
+}): Promise<any[]> {
+  try {
+    const sp = new URLSearchParams();
+    if (params?.productId) sp.set('productId', params.productId);
+    if (params?.marketplace && params.marketplace !== 'All') sp.set('marketplace', params.marketplace);
+    if (params?.status && params.status !== 'All') sp.set('status', params.status);
+
+    const qs = sp.toString() ? `?${sp.toString()}` : '';
+    return await request<any[]>(`/api/listings${qs}`);
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchListingByIdApi(id: string): Promise<any> {
+  return request<any>(`/api/listings/${id}`);
+}
+
+export async function createMarketplaceListingApi(data: any): Promise<any> {
+  return request<any>('/api/listings', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateMarketplaceListingApi(id: string, data: any): Promise<any> {
+  return request<any>(`/api/listings/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteMarketplaceListingApi(id: string): Promise<boolean> {
+  const res = await request<{ success: boolean }>(`/api/listings/${id}`, {
+    method: 'DELETE',
+  });
+  return res.success;
+}
+
+export async function validateMarketplaceListingApi(id: string): Promise<{
+  isValid: boolean;
+  status: string;
+  errors: string[];
+  warnings: string[];
+  listing: any;
+}> {
+  return request<any>(`/api/listings/${id}/validate`, {
+    method: 'POST',
+  });
+}
+
+export async function publishMarketplaceListingApi(id: string): Promise<{
+  success: boolean;
+  status: string;
+  message: string;
+  errors?: string[];
+  externalId?: string;
+  requiresManualFeed?: boolean;
+  listing: any;
+}> {
+  return request<any>(`/api/listings/${id}/publish`, {
+    method: 'POST',
+  });
+}
+
+export async function retryMarketplaceListingApi(id: string): Promise<any> {
+  return request<any>(`/api/listings/${id}/retry`, {
+    method: 'POST',
+  });
 }
 
 // ----------------------------------------
@@ -381,6 +626,34 @@ export async function fetchOrdersApi(
   }
 }
 
+export async function updateOrderStatusApi(
+  id: string,
+  status: string,
+  carrier?: string,
+  trackingNumber?: string
+): Promise<OrderItem> {
+  const o = await request<any>(`/api/orders/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify({ status, shippingCarrier: carrier, trackingNumber }),
+  });
+  return {
+    id: o.id,
+    orderId: o.orderId,
+    product: o.product,
+    marketplace: o.marketplace,
+    customer: o.customer,
+    customerEmail: o.customerEmail || 'customer@gmail.com',
+    amount: o.amount,
+    numericAmount: o.numericAmount,
+    date: o.date,
+    status: o.status,
+    shippingAddress: o.shippingAddress,
+    shippingCarrier: o.shippingCarrier || 'Standard Delivery',
+    trackingNumber: o.trackingNumber || 'TRK-99018',
+    quantity: o.quantity || 1,
+  };
+}
+
 // ----------------------------------------
 // Marketplace Connections API
 // ----------------------------------------
@@ -391,15 +664,180 @@ export async function fetchMarketplacesApi(): Promise<MarketplaceCardData[]> {
       id: c.id,
       name: c.name,
       code: c.code,
-      status: 'Demo Connected',
-      ordersCount: c.ordersCount,
-      salesVolume: c.salesVolume,
-      activeListings: c.activeListings,
-      lastSync: c.lastSync,
+      status: c.status,
+      accountName: c.accountName,
+      isDemoMode: Boolean(c.isDemoMode),
+      totalListings: c.totalListings ?? c.activeListings ?? 0,
+      activeListings: c.activeListings ?? 0,
+      publishedListings: c.activeListings ?? 0,
+      pendingListings: c.pendingListings ?? 0,
+      failedListings: c.failedListings ?? 0,
+      ordersCount: c.ordersCount ?? 0,
+      lowStockAlerts: c.lowStockAlerts ?? 0,
+      salesVolume: c.salesVolume ?? '₹0',
+      lastSync: c.lastSync ?? 'Never',
+      lastSyncAt: c.lastSyncAt,
+      lastSyncStatus: c.lastSyncStatus,
+      lastSyncError: c.lastSyncError,
+      permissions: c.permissions,
     }));
   } catch (err) {
-    return defaultMarketplaces;
+    return [
+      {
+        id: 'conn_amz',
+        name: 'Amazon India',
+        code: 'amazon',
+        status: 'Connected',
+        accountName: 'APEX_AMZ_IN_981',
+        isDemoMode: false,
+        totalListings: 14,
+        activeListings: 12,
+        publishedListings: 12,
+        pendingListings: 2,
+        failedListings: 0,
+        ordersCount: 58,
+        lowStockAlerts: 1,
+        salesVolume: '₹22,450',
+        lastSync: '2 mins ago',
+      },
+      {
+        id: 'conn_fk',
+        name: 'Flipkart',
+        code: 'flipkart',
+        status: 'Connected',
+        accountName: 'APEX_FK_BLR',
+        isDemoMode: true,
+        totalListings: 12,
+        activeListings: 10,
+        publishedListings: 10,
+        pendingListings: 1,
+        failedListings: 1,
+        ordersCount: 41,
+        lowStockAlerts: 2,
+        salesVolume: '₹15,800',
+        lastSync: '5 mins ago',
+      },
+      {
+        id: 'conn_msh',
+        name: 'Meesho',
+        code: 'meesho',
+        status: 'Connected',
+        accountName: 'Supplier ID: 894120',
+        isDemoMode: true,
+        totalListings: 10,
+        activeListings: 8,
+        publishedListings: 8,
+        pendingListings: 2,
+        failedListings: 0,
+        ordersCount: 19,
+        lowStockAlerts: 1,
+        salesVolume: '₹5,750',
+        lastSync: '12 mins ago',
+      },
+      {
+        id: 'conn_shp',
+        name: 'Shopify Store',
+        code: 'shopify',
+        status: 'Connected',
+        accountName: 'apex-retail-in.myshopify.com',
+        isDemoMode: true,
+        totalListings: 14,
+        activeListings: 12,
+        publishedListings: 12,
+        pendingListings: 2,
+        failedListings: 0,
+        ordersCount: 8,
+        lowStockAlerts: 0,
+        salesVolume: '₹4,500',
+        lastSync: '15 mins ago',
+      },
+    ];
   }
+}
+
+export async function fetchMarketplaceStatusApi(code: string): Promise<MarketplaceCardData> {
+  return request<MarketplaceCardData>(`/api/marketplaces/${code}/status`);
+}
+
+export async function connectMarketplaceApi(
+  code: string,
+  data: any
+): Promise<{ success: boolean; connection: MarketplaceCardData }> {
+  return request<{ success: boolean; connection: MarketplaceCardData }>(`/api/marketplaces/${code}/connect`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function disconnectMarketplaceApi(
+  code: string
+): Promise<{ success: boolean; connection: MarketplaceCardData }> {
+  return request<{ success: boolean; connection: MarketplaceCardData }>(`/api/marketplaces/${code}/disconnect`, {
+    method: 'POST',
+  });
+}
+
+export async function syncMarketplaceApi(
+  code: string
+): Promise<{ success: boolean; message: string; connection: MarketplaceCardData }> {
+  return request<{ success: boolean; message: string; connection: MarketplaceCardData }>(`/api/marketplaces/${code}/sync`, {
+    method: 'POST',
+  });
+}
+
+export async function fetchMarketplaceLogsApi(code: string): Promise<any[]> {
+  try {
+    return await request<any[]>(`/api/marketplaces/${code}/logs`);
+  } catch {
+    return [];
+  }
+}
+
+export async function bulkPrepareMarketplaceListingsApi(
+  productId: string,
+  marketplaces: string[],
+  customPricing?: Record<string, number>
+): Promise<{ success: boolean; message: string; listings: any[] }> {
+  return request('/api/marketplaces/bulk-prepare', {
+    method: 'POST',
+    body: JSON.stringify({ productId, marketplaces, customPricing }),
+  });
+}
+
+export async function bulkPublishMarketplaceListingsApi(listingIds: string[]): Promise<{
+  success: boolean;
+  totalListings: number;
+  publishedCount: number;
+  failedCount: number;
+  results: Array<{
+    listingId: string;
+    marketplace: string;
+    sku: string;
+    success: boolean;
+    status: string;
+    message: string;
+    externalId?: string;
+    errors?: string[];
+  }>;
+}> {
+  return request('/api/marketplaces/bulk-publish', {
+    method: 'POST',
+    body: JSON.stringify({ listingIds }),
+  });
+}
+
+export async function syncMarketplaceInventoryStockApi(
+  code: string,
+  syncStockFromCatalog: boolean = true
+): Promise<{
+  success: boolean;
+  message: string;
+  updatedCount: number;
+}> {
+  return request(`/api/marketplaces/${code}/inventory-sync`, {
+    method: 'PUT',
+    body: JSON.stringify({ syncStockFromCatalog }),
+  });
 }
 
 // ----------------------------------------

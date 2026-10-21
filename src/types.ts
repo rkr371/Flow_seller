@@ -13,15 +13,47 @@ export type NavItemKey =
   | 'Alerts'
   | 'Settings';
 
+export type MarketplaceConnectionStatus =
+  | 'Not Connected'
+  | 'Connecting'
+  | 'Connected'
+  | 'Syncing'
+  | 'Sync Failed'
+  | 'Permission Required'
+  | 'Demo Mode'
+  | 'Demo Connected'
+  | 'Disconnected';
+
 export interface MarketplaceCardData {
   id: string;
   name: string;
   code: 'amazon' | 'flipkart' | 'meesho' | 'shopify';
-  status: 'Demo Connected';
-  ordersCount: number;
-  salesVolume: string;
+  status: MarketplaceConnectionStatus;
+  accountName?: string;
+  isDemoMode?: boolean;
+  totalListings?: number;
   activeListings: number;
+  publishedListings?: number;
+  pendingListings?: number;
+  failedListings?: number;
+  ordersCount: number;
+  lowStockAlerts?: number;
+  salesVolume: string;
   lastSync: string;
+  lastSyncAt?: string;
+  lastSyncStatus?: 'success' | 'failed';
+  lastSyncError?: string;
+  permissions?: string[];
+}
+
+export interface MarketplaceActivityLog {
+  id: string;
+  marketplace: 'amazon' | 'flipkart' | 'meesho' | 'shopify';
+  type: string;
+  description: string;
+  status: 'success' | 'warning' | 'error' | 'info';
+  timestamp: string;
+  details?: Record<string, any>;
 }
 
 export interface SellerProfile {
@@ -29,6 +61,9 @@ export interface SellerProfile {
   storeName: string;
   email: string;
   tier: string;
+  phone?: string;
+  gstin?: string;
+  address?: string;
 }
 
 export interface SalesDayData {
@@ -97,23 +132,88 @@ export interface InventoryItem {
   unitPrice?: string;
 }
 
-export type ProductStatusType = 'Active' | 'Draft' | 'Low Stock' | 'Out of Stock';
+export type ProductStatusType = 'Active' | 'Draft' | 'Archived' | 'Low Stock' | 'Out of Stock';
 
-export interface ProductItem {
+export interface ProductVariant {
   id: string;
   name: string;
   sku: string;
+  price?: string;
+  numericPrice?: number;
+  stock: number;
+  size?: string;
+  color?: string;
+  material?: string;
+  barcode?: string;
+}
+
+export interface ProductDimensions {
+  length: number;
+  width: number;
+  height: number;
+  unit: 'cm' | 'in';
+}
+
+export interface ProductTaxInfo {
+  hsnCode?: string;
+  gstRate?: number; // e.g. 18 for 18%
+  taxInclusive?: boolean;
+}
+
+export type ListingPublishStatus = 'Draft' | 'Validating' | 'Ready' | 'Publishing' | 'Published' | 'Failed';
+
+export interface MarketplaceListing {
+  id: string;
+  productId: string;
+  marketplace: MarketplaceType;
+  title: string;
+  description?: string;
+  category?: string;
+  price: string;
+  numericPrice: number;
+  sku: string;
+  identifier?: string; // ASIN, FSN, Catalog ID, Handle
+  stock: number;
+  images: string[];
+  attributes: Record<string, any>;
+  status: ListingPublishStatus;
+  validationErrors?: string[];
+  externalId?: string;
+  lastSyncAt?: string;
+  publishedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ProductItem {
+  id: string;
+  productId?: string;
+  name: string;
+  title?: string;
+  sku: string;
+  barcode?: string;
+  brand?: string;
   category: string;
   price: string;
+  numericPrice?: number;
   costPrice?: string;
+  numericCostPrice?: number;
   stock: number;
   status: ProductStatusType;
   description?: string;
   imageUrl?: string;
+  images?: string[];
+  weight?: string;
+  dimensions?: ProductDimensions;
+  taxInfo?: ProductTaxInfo;
+  variants?: ProductVariant[];
+  channels?: string[];
+  marketplaceListings?: MarketplaceListing[];
   createdDate?: string;
+  updatedAt?: string;
 }
 
-export type ChannelListingStatus = 'Active' | 'Inactive' | 'Not Listed';
+export type ChannelListingStatus = 'Active' | 'Inactive' | 'Not Listed' | 'Draft' | 'Ready' | 'Failed';
 
 export interface ListingItem {
   id: string;
@@ -127,7 +227,8 @@ export interface ListingItem {
   flipkartStatus: ChannelListingStatus;
   meeshoStatus: ChannelListingStatus;
   shopifyStatus: ChannelListingStatus;
-  overallStatus: 'Active' | 'Partially Listed' | 'Inactive' | 'Not Listed';
+  overallStatus: 'Active' | 'Partially Listed' | 'Inactive' | 'Not Listed' | 'Draft' | 'Ready';
+  listings?: MarketplaceListing[];
 }
 
 export type AnalyticsTimeframe = '7 Days' | '30 Days' | '90 Days';
@@ -160,6 +261,15 @@ export interface ProfitCalculationInputs {
   otherCost: number;
 }
 
+export interface ChatActionExecution {
+  id: string;
+  type: 'SYNC_AMAZON' | 'RESTOCK_INVENTORY' | 'BATCH_PACK_ORDERS' | 'RUN_AUDIT' | 'AUTOMATE_ALL_WORK';
+  label: string;
+  status: 'executed' | 'pending' | 'success';
+  details: string;
+  payload?: any;
+}
+
 export interface ChatMessage {
   id: string;
   sender: 'user' | 'assistant';
@@ -168,8 +278,9 @@ export interface ChatMessage {
   suggestedFollowUps?: string[];
   isError?: boolean;
   retryText?: string;
-  source?: 'gemini' | 'calculated_fallback';
+  source?: 'openrouter_nvidia' | 'openai' | 'gemini' | 'calculated_fallback';
   model?: string;
+  actionExecution?: ChatActionExecution;
 }
 
 export interface CourierOption {
@@ -207,6 +318,22 @@ export interface PackagingAnalysisResult {
   volumeReductionPct: number;
   potentialShippingSaving: string;
   suggestedBoxType: string;
+}
+
+export interface BulkImportRow {
+  rowNumber: number;
+  data: Record<string, string>;
+  isValid: boolean;
+  errors: string[];
+}
+
+export interface BulkImportSummary {
+  totalRows: number;
+  validRows: number;
+  invalidRows: number;
+  importedCount: number;
+  skippedCount: number;
+  errorReport: { row: number; sku: string; error: string }[];
 }
 
 

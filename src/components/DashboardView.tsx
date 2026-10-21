@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   IndianRupee,
   ShoppingCart,
@@ -11,18 +11,33 @@ import {
   CheckCircle2,
   Clock,
   Truck,
-  AlertTriangle
+  AlertTriangle,
+  Layers,
+  Filter,
+  Boxes,
+  FileCheck,
+  UploadCloud,
+  ChevronRight,
+  XCircle,
+  Archive,
+  Store,
 } from 'lucide-react';
 import {
   SalesDayData,
   PlatformPerformanceData,
   TopProductData,
-  RecentOrderData
+  RecentOrderData,
+  ProductItem,
 } from '../types';
+import { initialProducts } from '../data/mockData';
+import { fetchProductsApi, fetchMarketplaceListingsApi } from '../services/api';
+import { MyMarketplacesSection } from './marketplace/MyMarketplacesSection';
+import { SharedProductWorkflowModal } from './marketplace/SharedProductWorkflowModal';
 
 interface DashboardViewProps {
   searchQuery: string;
   onNavigateToTab?: (tab: any) => void;
+  onNavigateToMarketplace?: (code: 'amazon' | 'flipkart' | 'meesho' | 'shopify') => void;
   onClearSearch?: () => void;
 }
 
@@ -136,12 +151,85 @@ const recentOrders: RecentOrderData[] = [
 export const DashboardView: React.FC<DashboardViewProps> = ({
   searchQuery,
   onNavigateToTab,
+  onNavigateToMarketplace,
   onClearSearch,
 }) => {
   const [activeDayHover, setActiveDayHover] = useState<SalesDayData | null>(null);
+  const [isSharedPublisherOpen, setIsSharedPublisherOpen] = useState<boolean>(false);
 
   // Maximum value for the sales chart height scale (max is 9300, scale with buffer to 10000)
   const maxSales = 10000;
+
+  // Multi-Marketplace Products & Listings Overview State
+  const [catalogProducts, setCatalogProducts] = useState<ProductItem[]>(initialProducts);
+  const [marketplaceListings, setMarketplaceListings] = useState<any[]>([]);
+  const [selectedOverviewMarketplace, setSelectedOverviewMarketplace] = useState<string>('All');
+  const [selectedOverviewCategory, setSelectedOverviewCategory] = useState<string>('All');
+  const [selectedOverviewStatus, setSelectedOverviewStatus] = useState<string>('All');
+
+  useEffect(() => {
+    let isMounted = true;
+    async function loadOverviewData() {
+      try {
+        const [prods, list] = await Promise.all([
+          fetchProductsApi(),
+          fetchMarketplaceListingsApi(),
+        ]);
+        if (isMounted) {
+          if (prods && prods.length > 0) setCatalogProducts(prods);
+          if (list && list.length > 0) setMarketplaceListings(list);
+        }
+      } catch (e) {
+        // preserve initial data
+      }
+    }
+    loadOverviewData();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Products Overview Metrics
+  const totalCatalogCount = catalogProducts.length;
+  const draftProductsCount = marketplaceListings.filter((l) => l.status === 'Draft').length;
+  const readyPublishCount = marketplaceListings.filter((l) => l.status === 'Ready').length;
+  const publishedListingsCount = marketplaceListings.filter((l) => l.status === 'Published').length;
+  const failedListingsCount = marketplaceListings.filter((l) => l.status === 'Failed').length;
+  const lowStockCount = catalogProducts.filter((p) => p.status !== 'Archived' && p.stock > 0 && p.stock < 10).length;
+
+  // Filtered Products for the Overview table
+  const filteredOverviewProducts = catalogProducts.filter((product) => {
+    const matchesCategory =
+      selectedOverviewCategory === 'All' || product.category === selectedOverviewCategory;
+
+    let matchesStatus = true;
+    if (selectedOverviewStatus === 'Low Stock') {
+      matchesStatus = product.stock > 0 && product.stock < 10;
+    } else if (selectedOverviewStatus === 'Out of Stock') {
+      matchesStatus = product.stock === 0;
+    } else if (selectedOverviewStatus === 'Archived') {
+      matchesStatus = product.status === 'Archived';
+    } else if (selectedOverviewStatus === 'Draft') {
+      matchesStatus = marketplaceListings.some((l) => l.productId === product.id && l.status === 'Draft');
+    } else if (selectedOverviewStatus === 'Ready') {
+      matchesStatus = marketplaceListings.some((l) => l.productId === product.id && l.status === 'Ready');
+    } else if (selectedOverviewStatus === 'Published') {
+      matchesStatus = marketplaceListings.some((l) => l.productId === product.id && l.status === 'Published');
+    } else if (selectedOverviewStatus === 'Failed') {
+      matchesStatus = marketplaceListings.some((l) => l.productId === product.id && l.status === 'Failed');
+    }
+
+    let matchesMarketplace = true;
+    if (selectedOverviewMarketplace !== 'All') {
+      matchesMarketplace =
+        (product.channels && product.channels.includes(selectedOverviewMarketplace)) ||
+        marketplaceListings.some(
+          (l) => l.productId === product.id && l.marketplace === selectedOverviewMarketplace
+        );
+    }
+
+    return matchesCategory && matchesStatus && matchesMarketplace;
+  });
 
   // Filter products by search query if user is searching
   const filteredProducts = topProducts.filter((product) =>
@@ -351,6 +439,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
+      {/* 2.5 PROMINENT "MY MARKETPLACES" SECTION */}
+      <MyMarketplacesSection
+        onNavigateToMarketplace={(code) => {
+          if (onNavigateToMarketplace) {
+            onNavigateToMarketplace(code);
+          } else if (onNavigateToTab) {
+            onNavigateToTab('Marketplaces');
+          }
+        }}
+        onOpenSharedPublisher={() => setIsSharedPublisherOpen(true)}
+      />
+
       {/* Grid: 3. SALES OVERVIEW + 7. AI INSIGHTS */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* 3. SALES OVERVIEW (7-day sales chart) */}
@@ -495,6 +595,316 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span>FlowSeller Heuristics Engine</span>
             <span>Mock Insights</span>
           </div>
+        </div>
+      </div>
+
+      {/* 3.5. PRODUCTS OVERVIEW (Multi-Marketplace Integration) */}
+      <div className="bg-white border border-gray-200 rounded-xl p-5 sm:p-6 shadow-xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-bold text-gray-900">Products Overview</h2>
+              <span className="text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full">
+                Multi-Marketplace
+              </span>
+            </div>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Consolidated master catalog & channel listing health across Amazon, Flipkart, Meesho, and Shopify.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {onNavigateToTab && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onNavigateToTab('Products')}
+                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 bg-indigo-50/80 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
+                >
+                  <Package className="w-3.5 h-3.5" />
+                  <span>Master Catalog</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateToTab('Listings')}
+                  className="text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg cursor-pointer transition-colors shadow-xs flex items-center gap-1"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Channel Listings</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* 6 Required Metric KPI Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {/* Total products */}
+          <div
+            onClick={() => setSelectedOverviewStatus('All')}
+            className={`p-3 rounded-xl border cursor-pointer transition-all ${
+              selectedOverviewStatus === 'All'
+                ? 'bg-gray-900 text-white border-gray-900 shadow-xs'
+                : 'bg-gray-50/80 border-gray-200 hover:bg-gray-100/70 text-gray-800'
+            }`}
+          >
+            <span className={`text-[10px] uppercase font-bold tracking-wider block ${selectedOverviewStatus === 'All' ? 'text-gray-300' : 'text-gray-500'}`}>
+              Total Products
+            </span>
+            <div className="text-xl font-bold mt-0.5">{totalCatalogCount}</div>
+            <span className={`text-[10px] mt-0.5 block ${selectedOverviewStatus === 'All' ? 'text-gray-300' : 'text-gray-400'}`}>
+              Central catalog SKUs
+            </span>
+          </div>
+
+          {/* Draft products */}
+          <div
+            onClick={() => setSelectedOverviewStatus('Draft')}
+            className={`p-3 rounded-xl border cursor-pointer transition-all ${
+              selectedOverviewStatus === 'Draft'
+                ? 'bg-gray-800 text-white border-gray-800 shadow-xs'
+                : 'bg-gray-50/80 border-gray-200 hover:bg-gray-100/70 text-gray-800'
+            }`}
+          >
+            <span className={`text-[10px] uppercase font-bold tracking-wider block ${selectedOverviewStatus === 'Draft' ? 'text-gray-300' : 'text-gray-500'}`}>
+              Draft Products
+            </span>
+            <div className="text-xl font-bold mt-0.5">{draftProductsCount}</div>
+            <span className={`text-[10px] mt-0.5 block ${selectedOverviewStatus === 'Draft' ? 'text-gray-300' : 'text-gray-400'}`}>
+              Pending preparation
+            </span>
+          </div>
+
+          {/* Ready-to-publish products */}
+          <div
+            onClick={() => setSelectedOverviewStatus('Ready')}
+            className={`p-3 rounded-xl border cursor-pointer transition-all ${
+              selectedOverviewStatus === 'Ready'
+                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                : 'bg-blue-50/60 border-blue-200 hover:bg-blue-100/60 text-blue-900'
+            }`}
+          >
+            <span className={`text-[10px] uppercase font-bold tracking-wider block ${selectedOverviewStatus === 'Ready' ? 'text-blue-100' : 'text-blue-600'}`}>
+              Ready to Publish
+            </span>
+            <div className="text-xl font-bold mt-0.5">{readyPublishCount}</div>
+            <span className={`text-[10px] mt-0.5 block ${selectedOverviewStatus === 'Ready' ? 'text-blue-100' : 'text-blue-500'}`}>
+              Validation passed
+            </span>
+          </div>
+
+          {/* Published listings */}
+          <div
+            onClick={() => setSelectedOverviewStatus('Published')}
+            className={`p-3 rounded-xl border cursor-pointer transition-all ${
+              selectedOverviewStatus === 'Published'
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                : 'bg-emerald-50/60 border-emerald-200 hover:bg-emerald-100/60 text-emerald-900'
+            }`}
+          >
+            <span className={`text-[10px] uppercase font-bold tracking-wider block ${selectedOverviewStatus === 'Published' ? 'text-emerald-100' : 'text-emerald-700'}`}>
+              Published Listings
+            </span>
+            <div className="text-xl font-bold mt-0.5">{publishedListingsCount}</div>
+            <span className={`text-[10px] mt-0.5 block ${selectedOverviewStatus === 'Published' ? 'text-emerald-100' : 'text-emerald-600'}`}>
+              Live on channels
+            </span>
+          </div>
+
+          {/* Failed listings */}
+          <div
+            onClick={() => setSelectedOverviewStatus('Failed')}
+            className={`p-3 rounded-xl border cursor-pointer transition-all ${
+              selectedOverviewStatus === 'Failed'
+                ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                : 'bg-rose-50/60 border-rose-200 hover:bg-rose-100/60 text-rose-900'
+            }`}
+          >
+            <span className={`text-[10px] uppercase font-bold tracking-wider block ${selectedOverviewStatus === 'Failed' ? 'text-rose-100' : 'text-rose-600'}`}>
+              Failed Listings
+            </span>
+            <div className="text-xl font-bold mt-0.5">{failedListingsCount}</div>
+            <span className={`text-[10px] mt-0.5 block ${selectedOverviewStatus === 'Failed' ? 'text-rose-100' : 'text-rose-500'}`}>
+              Needs attention
+            </span>
+          </div>
+
+          {/* Low-stock products */}
+          <div
+            onClick={() => setSelectedOverviewStatus('Low Stock')}
+            className={`p-3 rounded-xl border cursor-pointer transition-all ${
+              selectedOverviewStatus === 'Low Stock'
+                ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                : 'bg-amber-50/60 border-amber-200 hover:bg-amber-100/60 text-amber-900'
+            }`}
+          >
+            <span className={`text-[10px] uppercase font-bold tracking-wider block ${selectedOverviewStatus === 'Low Stock' ? 'text-amber-100' : 'text-amber-700'}`}>
+              Low-Stock Products
+            </span>
+            <div className="text-xl font-bold mt-0.5">{lowStockCount}</div>
+            <span className={`text-[10px] mt-0.5 block ${selectedOverviewStatus === 'Low Stock' ? 'text-amber-100' : 'text-amber-600'}`}>
+              &lt; 10 units left
+            </span>
+          </div>
+        </div>
+
+        {/* Filter Controls: Marketplace, Category, and Listing Status */}
+        <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            {/* Marketplace Filter */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-gray-500 font-medium flex items-center gap-1">
+                <Store className="w-3.5 h-3.5 text-gray-400" />
+                Marketplace:
+              </span>
+              {['All', 'Amazon', 'Flipkart', 'Meesho', 'Shopify'].map((mp) => (
+                <button
+                  key={mp}
+                  type="button"
+                  onClick={() => setSelectedOverviewMarketplace(mp)}
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer text-[11px] ${
+                    selectedOverviewMarketplace === mp
+                      ? 'bg-gray-900 text-white'
+                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  }`}
+                >
+                  {mp}
+                </button>
+              ))}
+            </div>
+
+            {/* Category Filter */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-gray-500 font-medium flex items-center gap-1">
+                <Filter className="w-3.5 h-3.5 text-gray-400" />
+                Category:
+              </span>
+              <select
+                value={selectedOverviewCategory}
+                onChange={(e) => setSelectedOverviewCategory(e.target.value)}
+                className="px-2.5 py-1 bg-gray-50 border border-gray-200 rounded-md text-gray-800 text-[11px] focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              >
+                <option value="All">All Categories</option>
+                <option value="Audio">Audio</option>
+                <option value="Computer Accessories">Computer Accessories</option>
+                <option value="Cables & Power">Cables & Power</option>
+                <option value="Office & Desk">Office & Desk</option>
+                <option value="Adapters & Hubs">Adapters & Hubs</option>
+              </select>
+            </div>
+
+            {/* Status Filter */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-gray-500 font-medium flex items-center gap-1">
+                <Boxes className="w-3.5 h-3.5 text-gray-400" />
+                Status:
+              </span>
+              <select
+                value={selectedOverviewStatus}
+                onChange={(e) => setSelectedOverviewStatus(e.target.value)}
+                className="px-2.5 py-1 bg-gray-50 border border-gray-200 rounded-md text-gray-800 text-[11px] focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              >
+                <option value="All">All Statuses</option>
+                <option value="Published">Published Live</option>
+                <option value="Ready">Ready to Publish</option>
+                <option value="Draft">Draft</option>
+                <option value="Failed">Validation / Failed</option>
+                <option value="Low Stock">Low Stock</option>
+                <option value="Out of Stock">Out of Stock</option>
+              </select>
+            </div>
+          </div>
+
+          {(selectedOverviewMarketplace !== 'All' || selectedOverviewCategory !== 'All' || selectedOverviewStatus !== 'All') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedOverviewMarketplace('All');
+                setSelectedOverviewCategory('All');
+                setSelectedOverviewStatus('All');
+              }}
+              className="text-xs text-indigo-600 hover:text-indigo-800 font-semibold cursor-pointer"
+            >
+              Reset filters
+            </button>
+          )}
+        </div>
+
+        {/* Filtered Products Table */}
+        <div className="overflow-x-auto border border-gray-200 rounded-xl">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-semibold uppercase tracking-wider text-[11px]">
+                <th className="py-2.5 px-3">Product Name & SKU</th>
+                <th className="py-2.5 px-2">Category</th>
+                <th className="py-2.5 px-2 text-right">Price</th>
+                <th className="py-2.5 px-2 text-center">Available Stock</th>
+                <th className="py-2.5 px-2 text-center">Catalog Status</th>
+                <th className="py-2.5 px-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 text-gray-800">
+              {filteredOverviewProducts.slice(0, 5).map((prod) => (
+                <tr key={prod.id} className="hover:bg-gray-50/70 transition-colors">
+                  <td className="py-2.5 px-3">
+                    <div className="font-semibold text-gray-900 max-w-xs truncate" title={prod.name}>
+                      {prod.name}
+                    </div>
+                    <div className="font-mono text-[10px] text-gray-400">{prod.sku}</div>
+                  </td>
+                  <td className="py-2.5 px-2 text-gray-600">{prod.category}</td>
+                  <td className="py-2.5 px-2 text-right font-bold text-gray-900">{prod.price}</td>
+                  <td className="py-2.5 px-2 text-center">
+                    {prod.stock < 10 && prod.stock > 0 ? (
+                      <span className="inline-flex items-center gap-1 font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded text-[10px]">
+                        <AlertTriangle className="w-2.5 h-2.5 text-amber-600" />
+                        {prod.stock} left
+                      </span>
+                    ) : prod.stock === 0 ? (
+                      <span className="font-semibold text-rose-600 text-[10px]">Out of stock</span>
+                    ) : (
+                      <span className="font-medium text-gray-800">{prod.stock} units</span>
+                    )}
+                  </td>
+                  <td className="py-2.5 px-2 text-center">
+                    {prod.status === 'Archived' ? (
+                      <span className="inline-block px-1.5 py-0.2 rounded text-[10px] bg-gray-100 text-gray-600">
+                        Archived
+                      </span>
+                    ) : prod.stock === 0 ? (
+                      <span className="inline-block px-1.5 py-0.2 rounded text-[10px] bg-rose-50 text-rose-700 font-medium">
+                        Out of Stock
+                      </span>
+                    ) : prod.stock < 10 ? (
+                      <span className="inline-block px-1.5 py-0.2 rounded text-[10px] bg-amber-50 text-amber-700 font-medium">
+                        Low Stock
+                      </span>
+                    ) : (
+                      <span className="inline-block px-1.5 py-0.2 rounded text-[10px] bg-emerald-50 text-emerald-700 font-medium">
+                        Active
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-2.5 px-3 text-right">
+                    {onNavigateToTab && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateToTab('Listings')}
+                        className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 hover:underline cursor-pointer"
+                      >
+                        Manage &rarr;
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {filteredOverviewProducts.length === 0 && (
+            <div className="py-6 text-center text-xs text-gray-500">
+              No products matching the selected overview filters.
+            </div>
+          )}
         </div>
       </div>
 
@@ -704,6 +1114,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Shared Multi-Marketplace Product Workflow Modal */}
+      <SharedProductWorkflowModal
+        isOpen={isSharedPublisherOpen}
+        onClose={() => setIsSharedPublisherOpen(false)}
+      />
     </div>
   );
 };
