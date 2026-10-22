@@ -106,6 +106,22 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
   // Modals & previews
   const [selectedListingForPreview, setSelectedListingForPreview] = useState<any | null>(null);
   const [selectedListingForEdit, setSelectedListingForEdit] = useState<any | null>(null);
+  const [selectedListingForError, setSelectedListingForError] = useState<any | null>(null);
+  const [editFormData, setEditFormData] = useState({
+    title: '',
+    price: '',
+    numericPrice: 0,
+    stock: 0,
+    sku: '',
+    description: '',
+    category: '',
+    brand: '',
+    status: 'Draft',
+  });
+  const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
+  const [quickStockListing, setQuickStockListing] = useState<any | null>(null);
+  const [quickStockValue, setQuickStockValue] = useState<number>(0);
+  const [quickStockSaving, setQuickStockSaving] = useState<boolean>(false);
   const [validationModalListing, setValidationModalListing] = useState<any | null>(null);
   const [validationResult, setValidationResult] = useState<any | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
@@ -182,7 +198,7 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
     try {
       const [statusRes, listingsRes, ordersRes, invRes, prodsRes, logsRes] = await Promise.all([
         fetchMarketplaceStatusApi(marketplaceCode).catch(() => null),
-        fetchMarketplaceListingsApi(undefined, normalizedMarketplace).catch(() => []),
+        fetchMarketplaceListingsApi({ marketplace: normalizedMarketplace }).catch(() => []),
         fetchOrdersApi(undefined, 'All', normalizedMarketplace).catch(() => []),
         fetchInventoryApi().catch(() => []),
         fetchProductsApi().catch(() => []),
@@ -199,14 +215,23 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
         }));
       }
 
-      setListings(listingsRes || []);
-      setOrders(ordersRes || []);
+      // Strict channel isolation: only include listings and orders belonging to this channel
+      const channelListings = (listingsRes || []).filter(
+        (l: any) => l.marketplace && l.marketplace.toLowerCase().includes(marketplaceCode.toLowerCase())
+      );
+      setListings(channelListings);
+
+      const channelOrders = (ordersRes || []).filter(
+        (o: any) => o.marketplace && o.marketplace.toLowerCase().includes(marketplaceCode.toLowerCase())
+      );
+      setOrders(channelOrders);
+
       setCentralProducts(prodsRes || []);
       setActivityLogs(logsRes || []);
 
       // Filter inventory for this marketplace or general items
       const channelInv = (invRes || []).filter(
-        (i) => i.marketplace.toLowerCase() === marketplaceCode || i.marketplace === 'All Channels'
+        (i) => i.marketplace?.toLowerCase().includes(marketplaceCode.toLowerCase()) || i.marketplace === 'All Channels'
       );
       setInventory(channelInv);
     } catch {
@@ -282,6 +307,86 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
       alert(`Retry failed: ${err.message || 'Network error'}`);
     } finally {
       setPublishingId(null);
+    }
+  };
+
+  // Open Edit Listing Modal
+  const handleOpenEditListing = (listing: any) => {
+    setSelectedListingForEdit(listing);
+    const numPrice = listing.numericPrice || parseFloat(String(listing.price).replace(/[^0-9.]/g, '')) || 0;
+    setEditFormData({
+      title: listing.title || '',
+      price: String(numPrice),
+      numericPrice: numPrice,
+      stock: listing.stock !== undefined ? listing.stock : 10,
+      sku: listing.sku || '',
+      description: listing.description || '',
+      category: listing.category || '',
+      brand: listing.attributes?.brand || listing.brand || 'Generic',
+      status: listing.status || 'Draft',
+    });
+  };
+
+  // Save Edit Listing
+  const handleSaveEditListing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedListingForEdit) return;
+    setIsSavingEdit(true);
+    try {
+      const numPrice = Number(editFormData.numericPrice) || 0;
+      await updateMarketplaceListingApi(selectedListingForEdit.id, {
+        title: editFormData.title,
+        price: `₹${numPrice.toLocaleString('en-IN')}`,
+        numericPrice: numPrice,
+        stock: Number(editFormData.stock) || 0,
+        sku: editFormData.sku,
+        description: editFormData.description,
+        category: editFormData.category,
+        status: editFormData.status,
+        attributes: {
+          ...(selectedListingForEdit.attributes || {}),
+          brand: editFormData.brand,
+        },
+      });
+      setSelectedListingForEdit(null);
+      await loadChannelData();
+    } catch (err: any) {
+      alert(`Failed to update listing: ${err.message || 'Error'}`);
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  // Delete Listing
+  const handleDeleteListing = async (listingId: string) => {
+    if (!window.confirm(`Are you sure you want to remove this ${channelName} listing?`)) return;
+    try {
+      await deleteMarketplaceListingApi(listingId);
+      await loadChannelData();
+    } catch (err: any) {
+      alert(`Failed to delete listing: ${err.message || 'Error'}`);
+    }
+  };
+
+  // Controlled Quick Stock Update for single listing
+  const handleOpenQuickStock = (listing: any) => {
+    setQuickStockListing(listing);
+    setQuickStockValue(listing.stock !== undefined ? listing.stock : 0);
+  };
+
+  const handleSaveQuickStock = async () => {
+    if (!quickStockListing) return;
+    setQuickStockSaving(true);
+    try {
+      await updateMarketplaceListingApi(quickStockListing.id, {
+        stock: Number(quickStockValue) || 0,
+      });
+      setQuickStockListing(null);
+      await loadChannelData();
+    } catch (err: any) {
+      alert(`Failed to update stock: ${err.message || 'Error'}`);
+    } finally {
+      setQuickStockSaving(false);
     }
   };
 
@@ -1087,10 +1192,15 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
                             Published
                           </span>
                         ) : l.status === 'Failed' ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedListingForError(l)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition-colors cursor-pointer"
+                            title="Click to view publication error"
+                          >
                             <XCircle className="w-3 h-3 text-rose-600" />
-                            Failed
-                          </span>
+                            <span>Failed (View Error)</span>
+                          </button>
                         ) : l.status === 'Ready' ? (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
                             Ready to Publish
@@ -1112,6 +1222,16 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
                             title="Preview Listing"
                           >
                             <Eye className="w-4 h-4" />
+                          </button>
+
+                          {/* Edit button */}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditListing(l)}
+                            className="p-1 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                            title="Edit Listing Details"
+                          >
+                            <Edit2 className="w-4 h-4" />
                           </button>
 
                           {/* Validate button */}
@@ -1142,10 +1262,21 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
                               type="button"
                               onClick={() => handleRetryListing(l)}
                               className="px-2 py-1 text-[11px] font-semibold text-amber-800 bg-amber-100 hover:bg-amber-200 rounded transition-colors cursor-pointer"
+                              title="Retry Publishing"
                             >
                               Retry
                             </button>
                           )}
+
+                          {/* Delete button */}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteListing(l.id)}
+                            className="p-1 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
+                            title="Delete Listing"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -1356,15 +1487,21 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
                 >
                   &larr; Back
                 </button>
-                <button
-                  type="button"
-                  disabled={uploadImages.length === 0}
-                  onClick={() => setUploadStep(3)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
-                >
-                  <span>Continue to Attributes</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-3">
+                  {uploadImages.length === 0 && (
+                    <span className="text-[11px] text-amber-600 font-medium">
+                      Tip: You can add images now or finalize during validation.
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setUploadStep(3)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <span>Continue to Attributes</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -1838,6 +1975,28 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
             </div>
           </div>
 
+          {connection?.status === 'Not Connected' && (
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3">
+              <Info className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="text-xs">
+                <div className="font-bold text-amber-900">
+                  {channelName} API Connection Setup Required
+                </div>
+                <div className="text-amber-800 mt-0.5 leading-relaxed">
+                  Live orders are retrieved directly from {channelName}&apos;s authorized partner APIs. Connect your credentials in{' '}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('connection')}
+                    className="font-bold underline text-indigo-700 hover:text-indigo-900 cursor-pointer"
+                  >
+                    Connection & Settings
+                  </button>
+                  {' '}or enable Demo Mode to test order dispatch workflows safely.
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Search & Filter */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-gray-200">
             <div className="relative flex-1 max-w-md">
@@ -1983,7 +2142,17 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
                         </td>
 
                         <td className="py-3 px-3 text-center font-bold text-gray-900">
-                          {l.stock} units
+                          <div className="flex items-center justify-center gap-1.5">
+                            <span>{l.stock} units</span>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenQuickStock(l)}
+                              className="p-1 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors cursor-pointer"
+                              title="Update channel stock"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                            </button>
+                          </div>
                         </td>
 
                         <td className="py-3 px-3 text-center font-semibold text-gray-700">
@@ -2571,6 +2740,292 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
                 className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer"
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT LISTING MODAL */}
+      {selectedListingForEdit && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-200 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2">
+                <Edit2 className="w-5 h-5 text-indigo-600" />
+                <h3 className="text-base font-bold text-gray-900">
+                  Edit {channelName} Listing
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedListingForEdit(null)}
+                className="text-gray-400 hover:text-gray-700 text-lg cursor-pointer"
+              >
+                &times;
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditListing} className="space-y-3 text-xs">
+              <div>
+                <label className="font-semibold text-gray-700 block mb-1">Listing Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={editFormData.title}
+                  onChange={(e) => setEditFormData({ ...editFormData, title: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Selling Price (₹) *</label>
+                  <input
+                    type="number"
+                    required
+                    value={editFormData.numericPrice}
+                    onChange={(e) =>
+                      setEditFormData({
+                        ...editFormData,
+                        numericPrice: Number(e.target.value),
+                        price: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Stock Quantity *</label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={editFormData.stock}
+                    onChange={(e) => setEditFormData({ ...editFormData, stock: Number(e.target.value) })}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Marketplace SKU *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editFormData.sku}
+                    onChange={(e) => setEditFormData({ ...editFormData, sku: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Brand Name</label>
+                  <input
+                    type="text"
+                    value={editFormData.brand}
+                    onChange={(e) => setEditFormData({ ...editFormData, brand: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Category</label>
+                  <input
+                    type="text"
+                    value={editFormData.category}
+                    onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Listing Status</label>
+                  <select
+                    value={editFormData.status}
+                    onChange={(e) => setEditFormData({ ...editFormData, status: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                  >
+                    <option value="Draft">Draft</option>
+                    <option value="Ready">Ready to Publish</option>
+                    <option value="Published">Published</option>
+                    <option value="Failed">Failed</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-gray-700 block mb-1">Description</label>
+                <textarea
+                  rows={3}
+                  value={editFormData.description}
+                  onChange={(e) => setEditFormData({ ...editFormData, description: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setSelectedListingForEdit(null)}
+                  className="px-4 py-2 text-xs font-semibold text-gray-600 hover:text-gray-800 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingEdit}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                >
+                  {isSavingEdit ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
+                  <span>Save Listing Changes</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW ERROR MODAL */}
+      {selectedListingForError && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-200 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2">
+                <XCircle className="w-5 h-5 text-rose-600" />
+                <h3 className="text-base font-bold text-gray-900">
+                  {channelName} Publication Error
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedListingForError(null)}
+                className="text-gray-400 hover:text-gray-700 text-lg cursor-pointer"
+              >
+                &times;
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="p-3 bg-gray-50 rounded-xl space-y-1">
+                <div className="font-semibold text-gray-900">{selectedListingForError.title}</div>
+                <div className="font-mono text-[11px] text-gray-500">SKU: {selectedListingForError.sku}</div>
+              </div>
+
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-2">
+                <div className="font-bold text-rose-900 uppercase text-[10px] tracking-wider">
+                  Diagnostic Failure Details:
+                </div>
+                {selectedListingForError.validationErrors && selectedListingForError.validationErrors.length > 0 ? (
+                  <ul className="space-y-1">
+                    {selectedListingForError.validationErrors.map((err: string, i: number) => (
+                      <li key={i} className="text-rose-800 flex items-start gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-600 shrink-0 mt-1"></span>
+                        <span>{err}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="text-rose-800">
+                    Listing failed during validation against {channelName} policy requirements or missing API authorization.
+                  </div>
+                )}
+              </div>
+
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-blue-900 space-y-1">
+                <div className="font-bold text-[10px] uppercase tracking-wider">Recommended Resolution:</div>
+                <div className="text-[11px] text-blue-800 leading-relaxed">
+                  Click &quot;Edit Listing Details&quot; to adjust required fields, attributes, images, or pricing according to {channelName} guidelines, then click Retry.
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => setSelectedListingForError(null)}
+                className="px-3.5 py-2 text-xs font-semibold text-gray-600 hover:text-gray-800 cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const item = selectedListingForError;
+                  setSelectedListingForError(null);
+                  handleOpenEditListing(item);
+                }}
+                className="px-4 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer"
+              >
+                Edit Listing Details
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const item = selectedListingForError;
+                  setSelectedListingForError(null);
+                  handleRetryListing(item);
+                }}
+                className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer"
+              >
+                Retry Publication
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* QUICK STOCK UPDATE MODAL */}
+      {quickStockListing && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-gray-200 space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-gray-100">
+              <h3 className="text-sm font-bold text-gray-900">
+                Update {channelName} Stock
+              </h3>
+              <button
+                type="button"
+                onClick={() => setQuickStockListing(null)}
+                className="text-gray-400 hover:text-gray-700 text-lg cursor-pointer"
+              >
+                &times;
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <div className="font-semibold text-gray-900 truncate">{quickStockListing.title}</div>
+                <div className="text-[11px] font-mono text-gray-500 mt-0.5">SKU: {quickStockListing.sku}</div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-gray-700 block mb-1">New Channel Stock Units</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={quickStockValue}
+                  onChange={(e) => setQuickStockValue(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-bold text-gray-900"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => setQuickStockListing(null)}
+                className="px-3.5 py-1.5 text-xs font-semibold text-gray-600 hover:text-gray-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={quickStockSaving}
+                onClick={handleSaveQuickStock}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+              >
+                {quickStockSaving ? <RefreshCw className="w-3 h-3 animate-spin" /> : null}
+                <span>Save Stock</span>
               </button>
             </div>
           </div>

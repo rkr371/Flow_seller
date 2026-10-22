@@ -448,13 +448,30 @@ export async function deleteProductApi(id: string): Promise<boolean> {
 
 // Upload Product Image
 export async function uploadProductImageApi(
-  imageBase64: string,
-  filename: string,
+  fileOrBase64: File | string,
+  filename?: string,
   mimeType?: string
 ): Promise<{ url: string; filename: string; size: number }> {
+  let base64 = '';
+  let fname = filename || 'image.png';
+  let mType = mimeType || 'image/png';
+
+  if (typeof fileOrBase64 !== 'string') {
+    fname = fileOrBase64.name;
+    mType = fileOrBase64.type || 'image/jpeg';
+    base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(new Error('Failed to read image file.'));
+      reader.readAsDataURL(fileOrBase64);
+    });
+  } else {
+    base64 = fileOrBase64;
+  }
+
   return request<{ url: string; filename: string; size: number }>('/api/products/upload-image', {
     method: 'POST',
-    body: JSON.stringify({ imageBase64, filename, mimeType }),
+    body: JSON.stringify({ imageBase64: base64, filename: fname, mimeType: mType }),
   });
 }
 

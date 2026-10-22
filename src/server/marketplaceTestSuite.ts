@@ -368,7 +368,7 @@ export async function runMarketplaceTestSuite(): Promise<MarketplaceTestSuiteRep
       }
 
       // 2. Unconnected Flipkart (requires developer credentials)
-      const flipkartResult = await executeMarketplacePublish(userA, 'Flipkart', {
+      const flipkartResult = await executeMarketplacePublish(userB, 'Flipkart', {
         title: 'SoundPulse Headphones',
         sku: 'SP-01',
         price: 1999,

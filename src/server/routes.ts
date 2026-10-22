@@ -774,9 +774,6 @@ apiRouter.post('/listings/:id/validate', requireAuth, async (req: AuthenticatedR
 });
 
 // POST /api/listings/:id/publish
-apiRouter.post('/api/listings/:id/publish', requireAuth, async (req: AuthenticatedRequest, res) => {
-  // Handled in router below
-});
 apiRouter.post('/listings/:id/publish', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const listing = await storage.getMarketplaceListingById(req.user!.userId, req.params.id);

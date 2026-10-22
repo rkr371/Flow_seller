@@ -8,7 +8,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
-  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+  // Runtime Environment Constraint: Dev server must always listen on port 3000
+  const PORT = 3000;
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {
