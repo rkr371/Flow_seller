@@ -81,13 +81,11 @@ export const SharedProductWorkflowModal: React.FC<SharedProductWorkflowModalProp
     }
   }, [initialProductId]);
 
-  if (!isOpen) return null;
-
   const currentProduct = products.find((p) => p.id === selectedProductId);
 
-  // Update default pricing whenever current product changes
+  // Update default pricing whenever current product changes (must be called unconditionally before early return)
   useEffect(() => {
-    if (currentProduct) {
+    if (isOpen && currentProduct) {
       const base = currentProduct.numericPrice || 1000;
       setCustomPricing({
         Amazon: base,
@@ -96,7 +94,9 @@ export const SharedProductWorkflowModal: React.FC<SharedProductWorkflowModalProp
         Shopify: base,
       });
     }
-  }, [selectedProductId, currentProduct]);
+  }, [isOpen, selectedProductId, currentProduct]);
+
+  if (!isOpen) return null;
 
   const toggleMarketplace = (key: 'amazon' | 'flipkart' | 'meesho' | 'shopify') => {
     setSelectedMarketplaces((prev) => ({ ...prev, [key]: !prev[key] }));

@@ -91,6 +91,7 @@ export async function getMongoClient(): Promise<MongoClient | null> {
     return client;
   } catch (error: any) {
     console.error(`[MongoDB Atlas] Connection failed to ${sanitizeMongoUri(uri)}:`, error.message);
+    (global as any)._mongoLastError = error.message;
     global._mongoClientInstance = null;
     global._mongoDbInstance = null;
     return null;
@@ -143,7 +144,7 @@ export async function checkMongoHealth(): Promise<MongoHealthStatus> {
         database: dbName,
         uriConfigured: true,
         sanitizedUri: sanitizeMongoUri(uri),
-        error: 'MongoClient could not establish connection to Atlas',
+        error: (global as any)._mongoLastError || 'MongoClient could not establish connection to Atlas',
         timestamp,
       };
     }
