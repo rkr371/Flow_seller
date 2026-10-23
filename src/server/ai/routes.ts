@@ -47,16 +47,19 @@ aiRouter.post('/chat', requireAuth, async (req: AuthenticatedRequest, res: Respo
     }
 
     // Strict seller data scoping: query ONLY this seller's documents
-    const [products, inventory, orders, connections, profile] = await Promise.all([
+    const [products, inventory, orders, connections, profile, listings, automations, logs] = await Promise.all([
       storage.getProducts(userId),
       storage.getInventory(userId),
       storage.getOrders(userId),
       storage.getMarketplaceConnections(userId),
       storage.getSellerProfile(userId),
+      storage.getMarketplaceListings(userId),
+      storage.getAutomationRules(userId),
+      storage.getMarketplaceLogs(userId),
     ]);
 
     // Perform business calculations on backend
-    const metrics = calculateBusinessMetrics(profile, products, inventory, orders, connections);
+    const metrics = calculateBusinessMetrics(profile, products, inventory, orders, connections, listings, automations, logs);
 
     const chatHistory: ChatHistoryItem[] = Array.isArray(history)
       ? history.filter((h: any) => h && (h.sender === 'user' || h.sender === 'assistant') && typeof h.text === 'string')
@@ -135,15 +138,18 @@ aiRouter.post('/action', requireAuth, async (req: AuthenticatedRequest, res: Res
 aiRouter.get('/metrics', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user!.userId;
-    const [products, inventory, orders, connections, profile] = await Promise.all([
+    const [products, inventory, orders, connections, profile, listings, automations, logs] = await Promise.all([
       storage.getProducts(userId),
       storage.getInventory(userId),
       storage.getOrders(userId),
       storage.getMarketplaceConnections(userId),
       storage.getSellerProfile(userId),
+      storage.getMarketplaceListings(userId),
+      storage.getAutomationRules(userId),
+      storage.getMarketplaceLogs(userId),
     ]);
 
-    const metrics = calculateBusinessMetrics(profile, products, inventory, orders, connections);
+    const metrics = calculateBusinessMetrics(profile, products, inventory, orders, connections, listings, automations, logs);
     res.json(metrics);
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to fetch business metrics' });

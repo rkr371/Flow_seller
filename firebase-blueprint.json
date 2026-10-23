@@ -33,7 +33,7 @@
     },
     "product": {
       "title": "Product",
-      "description": "Seller product catalog item",
+      "description": "Seller central catalog item",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -42,15 +42,47 @@
         "sku": { "type": "string" },
         "category": { "type": "string" },
         "price": { "type": "number" },
-        "mrp": { "type": "number" },
-        "cost": { "type": "number" },
+        "costPrice": { "type": "number" },
         "stock": { "type": "number" },
         "status": { "type": "string" },
         "rating": { "type": "number" },
         "channels": { "type": "array" },
+        "description": { "type": "string" },
+        "images": { "type": "array" },
+        "weight": { "type": "string" },
+        "dimensions": { "type": "object" },
+        "taxInfo": { "type": "object" },
+        "variants": { "type": "array" },
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "userId", "name", "sku", "price"]
+    },
+    "marketplace_listing": {
+      "title": "MarketplaceListing",
+      "description": "Channel-specific listing mapped to central product",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "productId": { "type": "string" },
+        "marketplace": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "price": { "type": "number" },
+        "sku": { "type": "string" },
+        "identifier": { "type": "string" },
+        "stock": { "type": "number" },
+        "images": { "type": "array" },
+        "attributes": { "type": "object" },
+        "status": { "type": "string" },
+        "validationErrors": { "type": "array" },
+        "externalId": { "type": "string" },
+        "lastSyncAt": { "type": "string" },
+        "publishedAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "productId", "marketplace", "status"]
     },
     "inventory": {
       "title": "Inventory",
@@ -62,15 +94,14 @@
         "sku": { "type": "string" },
         "title": { "type": "string" },
         "stock": { "type": "number" },
+        "available": { "type": "number" },
         "reserved": { "type": "number" },
-        "incoming": { "type": "number" },
         "status": { "type": "string" },
         "warehouse": { "type": "string" },
         "reorderLevel": { "type": "number" },
         "costPrice": { "type": "number" },
         "sellingPrice": { "type": "number" },
         "category": { "type": "string" },
-        "daysRemaining": { "type": "number" },
         "lastUpdated": { "type": "string" }
       },
       "required": ["id", "userId", "sku", "stock"]
@@ -82,9 +113,8 @@
       "properties": {
         "id": { "type": "string" },
         "userId": { "type": "string" },
-        "channel": { "type": "string" },
+        "marketplace": { "type": "string" },
         "customer": { "type": "string" },
-        "customerEmail": { "type": "string" },
         "status": { "type": "string" },
         "itemsCount": { "type": "number" },
         "total": { "type": "number" },
@@ -94,7 +124,7 @@
         "date": { "type": "string" },
         "createdAt": { "type": "string" }
       },
-      "required": ["id", "userId", "channel", "total", "status"]
+      "required": ["id", "userId", "marketplace", "total", "status"]
     },
     "order_item": {
       "title": "OrderItem",
@@ -114,18 +144,85 @@
     },
     "marketplace_connection": {
       "title": "MarketplaceConnection",
-      "description": "Third-party marketplace integration state",
+      "description": "Multi-store marketplace authorization and integration state",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "userId": { "type": "string" },
-        "channel": { "type": "string" },
-        "sellerId": { "type": "string" },
+        "code": { "type": "string" },
+        "provider": { "type": "string" },
+        "storeId": { "type": "string" },
+        "storeName": { "type": "string" },
+        "externalStoreId": { "type": "string" },
         "status": { "type": "string" },
+        "permissions": { "type": "array" },
+        "credentialsRef": { "type": "string" },
+        "errorStatus": { "type": "string" },
+        "isDemoMode": { "type": "boolean" },
+        "ordersCount": { "type": "number" },
+        "totalListings": { "type": "number" },
         "activeListings": { "type": "number" },
-        "lastSyncTime": { "type": "string" }
+        "lastSync": { "type": "string" },
+        "lastSyncAt": { "type": "string" },
+        "lastSyncStatus": { "type": "string" }
       },
-      "required": ["id", "userId", "channel", "status"]
+      "required": ["id", "userId", "code", "provider", "status"]
+    },
+    "marketplace_connection_config": {
+      "title": "MarketplaceConnectionConfig",
+      "description": "Per-marketplace channel configuration parameters",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "connectionId": { "type": "string" },
+        "userId": { "type": "string" },
+        "bufferUnits": { "type": "number" },
+        "autoSyncIntervalMinutes": { "type": "number" },
+        "priceMarkupPct": { "type": "number" },
+        "sandboxMode": { "type": "boolean" },
+        "autoFulfillOrders": { "type": "boolean" },
+        "webhookEndpoint": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "connectionId", "userId"]
+    },
+    "automation_rule": {
+      "title": "AutomationRule",
+      "description": "Module 9 operational automation rule and consent status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "ruleKey": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "requiredPermissions": { "type": "array" },
+        "configOptions": { "type": "object" },
+        "enabled": { "type": "boolean" },
+        "requiresConsent": { "type": "boolean" },
+        "consentGranted": { "type": "boolean" },
+        "lastExecution": { "type": "string" },
+        "lastResult": { "type": "string" },
+        "summary": { "type": "string" }
+      },
+      "required": ["id", "userId", "ruleKey", "title", "enabled"]
+    },
+    "marketplace_log": {
+      "title": "MarketplaceLog",
+      "description": "Module 12 audit trail and synchronization event log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "marketplace": { "type": "string" },
+        "type": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "details": { "type": "object" }
+      },
+      "required": ["id", "userId", "marketplace", "type", "description", "status", "timestamp"]
     },
     "sales_record": {
       "title": "SalesRecord",
@@ -183,7 +280,11 @@
     },
     "/users/{userId}/products/{productId}": {
       "schema": "product",
-      "description": "Seller catalog products"
+      "description": "Seller central catalog products"
+    },
+    "/users/{userId}/marketplace_listings/{listingId}": {
+      "schema": "marketplace_listing",
+      "description": "Marketplace-specific catalog listings mapped to central product"
     },
     "/users/{userId}/inventory/{inventoryId}": {
       "schema": "inventory",
@@ -199,7 +300,19 @@
     },
     "/users/{userId}/marketplace_connections/{connectionId}": {
       "schema": "marketplace_connection",
-      "description": "Connected marketplaces"
+      "description": "Connected marketplace accounts"
+    },
+    "/users/{userId}/marketplace_connections/{connectionId}/configs/{configKey}": {
+      "schema": "marketplace_connection_config",
+      "description": "Per-marketplace channel configurations and safeguards"
+    },
+    "/users/{userId}/automation_rules/{ruleId}": {
+      "schema": "automation_rule",
+      "description": "Operational automation rules and client consent"
+    },
+    "/users/{userId}/marketplace_logs/{logId}": {
+      "schema": "marketplace_log",
+      "description": "Audit trail and event logging"
     },
     "/users/{userId}/sales_records/{saleId}": {
       "schema": "sales_record",

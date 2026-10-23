@@ -1,5 +1,7 @@
 import { hashPassword } from './auth.ts';
 import { db } from '../db/index.ts';
+import { mongoStorage } from './db/mongoStorage.ts';
+import { checkMongoHealth, isMongoConnected } from './db/mongodb.ts';
 import {
   users,
   sellerProfiles,
@@ -1004,6 +1006,9 @@ class Storage {
 
     // Also persist demo dataset to Cloud SQL if empty
     this.persistDemoDataToSql(userId, sampleProducts, sampleInventory, sampleOrders).catch(() => {});
+
+    // Also persist demo dataset to MongoDB Atlas if connected
+    mongoStorage.seedDemoData(`biz_${userId}`, userId).catch(() => {});
   }
 
   private async persistDemoDataToSql(
@@ -1121,6 +1126,26 @@ class Storage {
   // --- Users & Auth ---
   public async getUserByEmail(email: string): Promise<DbUser | null> {
     const normalized = email.toLowerCase().trim();
+
+    // 1. Check MongoDB Atlas (Primary Persistent Database)
+    try {
+      const mongoUser = await mongoStorage.getUserByEmail(normalized);
+      if (mongoUser) {
+        const dbUser: DbUser = {
+          id: mongoUser.id,
+          email: mongoUser.email,
+          passwordHash: mongoUser.passwordHash,
+          displayName: mongoUser.displayName,
+          createdAt: mongoUser.createdAt ? mongoUser.createdAt.toISOString() : new Date().toISOString(),
+        };
+        this.users.set(dbUser.id, dbUser);
+        return dbUser;
+      }
+    } catch (e: any) {
+      console.warn('MongoDB getUserByEmail notice:', e?.message);
+    }
+
+    // 2. Check Cloud SQL PostgreSQL
     try {
       const found = await db.select().from(users).where(eq(users.email, normalized)).limit(1);
       if (found.length > 0) {
@@ -1139,6 +1164,7 @@ class Storage {
       console.warn('SQL getUserByEmail notice:', e);
     }
 
+    // 3. Fallback to in-memory store
     for (const user of this.users.values()) {
       if (user.email.toLowerCase() === normalized) {
         return user;
@@ -1165,6 +1191,25 @@ class Storage {
   }
 
   public async getUserById(id: string): Promise<DbUser | null> {
+    // 1. Check MongoDB Atlas
+    try {
+      const mongoUser = await mongoStorage.getUserById(id);
+      if (mongoUser) {
+        const dbUser: DbUser = {
+          id: mongoUser.id,
+          email: mongoUser.email,
+          passwordHash: mongoUser.passwordHash,
+          displayName: mongoUser.displayName,
+          createdAt: mongoUser.createdAt ? mongoUser.createdAt.toISOString() : new Date().toISOString(),
+        };
+        this.users.set(dbUser.id, dbUser);
+        return dbUser;
+      }
+    } catch (e: any) {
+      console.warn('MongoDB getUserById notice:', e?.message);
+    }
+
+    // 2. Check Cloud SQL
     try {
       const found = await db.select().from(users).where(eq(users.uid, id)).limit(1);
       if (found.length > 0) {
@@ -1192,6 +1237,7 @@ class Storage {
     storeName: string;
   }): Promise<{ user: DbUser; profile: DbSellerProfile }> {
     const id = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const businessId = `biz_${id}`;
     const user: DbUser = {
       id,
       email: data.email.toLowerCase().trim(),
@@ -1212,7 +1258,35 @@ class Storage {
     };
     this.sellerProfiles.set(id, profile);
 
-    // Persist to Cloud SQL PostgreSQL
+    // 1. Persist to MongoDB Atlas (Primary Multi-Tenant Collections: users & businesses)
+    try {
+      await mongoStorage.createUser(
+        {
+          id: user.id,
+          email: user.email,
+          passwordHash: user.passwordHash,
+          displayName: user.displayName,
+          role: 'owner',
+          activeBusinessId: businessId,
+          businessIds: [businessId],
+        },
+        {
+          id: businessId,
+          name: data.displayName,
+          storeName: data.storeName,
+          email: user.email,
+          currency: 'INR (₹)',
+          tier: 'Multi-Channel Pro',
+          status: 'active',
+          ownerId: user.id,
+          memberUserIds: [user.id],
+        }
+      );
+    } catch (mongoErr: any) {
+      console.warn('MongoDB createUser notice:', mongoErr?.message);
+    }
+
+    // 2. Persist to Cloud SQL PostgreSQL
     try {
       const inserted = await db
         .insert(users)
@@ -1485,6 +1559,37 @@ class Storage {
     };
     this.inventory.set(invId, invItem);
 
+    // 1. Persist to MongoDB Atlas (Primary Persistent Database)
+    try {
+      await mongoStorage.createProduct(`biz_${userId}`, {
+        id: product.id,
+        productId: product.productId,
+        name: product.name,
+        title: product.title || product.name,
+        sku: product.sku,
+        barcode: product.barcode,
+        brand: product.brand,
+        category: product.category,
+        price: product.price,
+        numericPrice: typeof product.numericPrice === 'number' ? product.numericPrice : 0,
+        costPrice: product.costPrice,
+        numericCostPrice: product.numericCostPrice,
+        stock: product.stock,
+        status: product.status as any,
+        channels: product.channels,
+        description: product.description,
+        imageUrl: product.imageUrl,
+        images: product.images,
+        weight: product.weight,
+        dimensions: product.dimensions,
+        taxInfo: product.taxInfo,
+        variants: product.variants,
+      });
+    } catch (mErr: any) {
+      console.warn('MongoDB createProduct notice:', mErr?.message);
+    }
+
+    // 2. Persist to Cloud SQL PostgreSQL
     try {
       const sqlUserId = await this.getSqlUserId(userId);
       if (sqlUserId) {
@@ -1561,6 +1666,14 @@ class Storage {
       this.products.set(existing.productId, updated);
     }
 
+    // 1. Persist to MongoDB Atlas
+    try {
+      await mongoStorage.updateProduct(`biz_${userId}`, id, data as any);
+    } catch (mErr: any) {
+      console.warn('MongoDB updateProduct notice:', mErr?.message);
+    }
+
+    // 2. Persist to Cloud SQL
     try {
       const sqlUserId = await this.getSqlUserId(userId);
       if (sqlUserId) {
@@ -1643,6 +1756,11 @@ class Storage {
   }
 
   public async archiveProduct(userId: string, id: string): Promise<DbProduct | null> {
+    try {
+      await mongoStorage.archiveProduct(`biz_${userId}`, id);
+    } catch (mErr: any) {
+      console.warn('MongoDB archiveProduct notice:', mErr?.message);
+    }
     return this.updateProduct(userId, id, { status: 'Archived' });
   }
 
@@ -1652,6 +1770,14 @@ class Storage {
       this.products.delete(id);
     }
 
+    // 1. Delete from MongoDB Atlas
+    try {
+      await mongoStorage.deleteProduct(`biz_${userId}`, id);
+    } catch (mErr: any) {
+      console.warn('MongoDB deleteProduct notice:', mErr?.message);
+    }
+
+    // 2. Delete from Cloud SQL
     try {
       const sqlUserId = await this.getSqlUserId(userId);
       if (sqlUserId) {
@@ -2211,6 +2337,14 @@ class Storage {
     }
     this.inventory.set(id, updated);
 
+    // 1. Persist to MongoDB Atlas
+    try {
+      await mongoStorage.updateInventoryStock(`biz_${userId}`, updated.sku, updated.available, true);
+    } catch (mErr: any) {
+      console.warn('MongoDB updateInventoryStock notice:', mErr?.message);
+    }
+
+    // 2. Persist to Cloud SQL
     try {
       const sqlUserId = await this.getSqlUserId(userId);
       if (sqlUserId && data.totalStock !== undefined) {
@@ -2375,6 +2509,30 @@ class Storage {
     };
     this.orders.set(id, order);
 
+    // 1. Persist to MongoDB Atlas (with duplicate prevention via unique compound index)
+    try {
+      await mongoStorage.createOrder(`biz_${userId}`, {
+        id: order.id,
+        orderId: order.orderId,
+        marketplace: order.marketplace,
+        externalOrderId: order.orderId,
+        customer: order.customer,
+        customerEmail: order.customerEmail,
+        amount: order.amount,
+        numericAmount: typeof order.numericAmount === 'number' ? order.numericAmount : 0,
+        date: order.date,
+        status: order.status as any,
+        shippingAddress: order.shippingAddress,
+        shippingCarrier: order.shippingCarrier,
+        trackingNumber: order.trackingNumber,
+        quantity: order.quantity,
+        product: order.product,
+      });
+    } catch (mErr: any) {
+      console.warn('MongoDB createOrder notice:', mErr?.message);
+    }
+
+    // 2. Persist to Cloud SQL PostgreSQL
     try {
       const sqlUserId = await this.getSqlUserId(userId);
       if (sqlUserId) {
@@ -2425,6 +2583,20 @@ class Storage {
     this.orders.set(existing.id, updated);
     this.orders.set(existing.orderId, updated);
 
+    // 1. Persist to MongoDB Atlas
+    try {
+      await mongoStorage.updateOrderStatus(
+        `biz_${userId}`,
+        existing.orderId,
+        data.status as any,
+        data.shippingCarrier,
+        data.trackingNumber
+      );
+    } catch (mErr: any) {
+      console.warn('MongoDB updateOrderStatus notice:', mErr?.message);
+    }
+
+    // 2. Persist to Cloud SQL
     try {
       const sqlUserId = await this.getSqlUserId(userId);
       if (sqlUserId) {

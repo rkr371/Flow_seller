@@ -19,19 +19,23 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Top-level user document
+    // Top-level user document with strict multi-tenant isolation
     match /users/{userId} {
       allow read: if isOwner(userId);
       allow create, update: if isOwner(userId) && isValidId(userId);
       allow delete: if false;
 
-      // Subcollections belonging to the seller
+      // Subcollections belonging strictly to the authenticated seller
       match /seller_profiles/{profileId} {
         allow read, write: if isOwner(userId) && isValidId(profileId);
       }
 
       match /products/{productId} {
         allow read, write: if isOwner(userId) && isValidId(productId);
+      }
+
+      match /marketplace_listings/{listingId} {
+        allow read, write: if isOwner(userId) && isValidId(listingId);
       }
 
       match /inventory/{inventoryId} {
@@ -48,6 +52,19 @@ service cloud.firestore {
 
       match /marketplace_connections/{connectionId} {
         allow read, write: if isOwner(userId) && isValidId(connectionId);
+
+        // Per-marketplace configurations and safeguards
+        match /configs/{configKey} {
+          allow read, write: if isOwner(userId) && isValidId(configKey);
+        }
+      }
+
+      match /automation_rules/{ruleId} {
+        allow read, write: if isOwner(userId) && isValidId(ruleId);
+      }
+
+      match /marketplace_logs/{logId} {
+        allow read, write: if isOwner(userId) && isValidId(logId);
       }
 
       match /sales_records/{saleId} {

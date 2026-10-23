@@ -254,7 +254,10 @@ export async function runAiTestSuite(): Promise<AiTestSuiteReport> {
     const orders = await storage.getOrders(defaultSellerId);
     const connections = await storage.getMarketplaceConnections(defaultSellerId);
     const profile = await storage.getSellerProfile(defaultSellerId);
-    const metrics = calculateBusinessMetrics(profile, products, inventory, orders, connections);
+    const listings = await storage.getMarketplaceListings(defaultSellerId);
+    const automations = await storage.getAutomationRules(defaultSellerId);
+    const logs = await storage.getMarketplaceLogs(defaultSellerId);
+    const metrics = calculateBusinessMetrics(profile, products, inventory, orders, connections, listings, automations, logs);
 
     const requiredQuestions = [
       'Which products are selling the most?',
@@ -264,6 +267,11 @@ export async function runAiTestSuite(): Promise<AiTestSuiteReport> {
       'Which products have high return rates?',
       'What business costs should I investigate?',
       'How can I improve my inventory planning?',
+      'Which listings need attention?',
+      'Which synchronization jobs failed?',
+      'Which products have inconsistent marketplace prices?',
+      'What operational tasks require attention?',
+      'Which products may need listing improvements?',
     ];
 
     let allPassed = true;

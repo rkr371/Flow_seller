@@ -46,6 +46,20 @@ export const Header: React.FC<HeaderProps> = ({
   const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
   const [isMuted, setIsMuted] = useState<boolean>(soundFx.getMuted());
   const searchContainerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Global keyboard shortcut for quick search focus (Cmd+K / Ctrl+K)
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        setIsSearchFocused(true);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, []);
 
   // Close search dropdown on click outside
   useEffect(() => {
@@ -158,14 +172,14 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="flex flex-col text-left">
                 <div className="flex items-center gap-1.5 leading-none">
                   <span className="text-sm sm:text-base font-extrabold tracking-tight text-gray-900 font-['Montserrat',sans-serif]">
-                    UTRAJ <span className="text-[#FF6B35]">Seller Desk</span>
+                    FlowSeller <span className="text-indigo-600">AI</span>
                   </span>
-                  <span className="hidden xl:inline-block text-[9px] font-bold uppercase tracking-wider bg-sky-50 text-[#0284C7] px-1.5 py-0.5 rounded border border-sky-200">
-                    Active Suite
+                  <span className="hidden xl:inline-block text-[9px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-200">
+                    UTRAJ Suite
                   </span>
                 </div>
                 <span className="hidden sm:inline-block text-[10px] text-gray-500 font-medium tracking-tight mt-0.5">
-                  All E-commerce Tools, One Desk
+                  Multi-Marketplace Operating Desk
                 </span>
               </div>
             </div>
@@ -178,6 +192,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <Search className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
               </div>
               <input
+                ref={searchInputRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => {
@@ -186,21 +201,27 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 onFocus={() => setIsSearchFocused(true)}
                 onKeyDown={handleSearchKeyDown}
-                placeholder="Search orders, products, SKUs..."
-                className="w-full pl-9 pr-10 py-2 sm:py-2.5 text-xs sm:text-sm bg-gray-50/90 border border-gray-200 rounded-xl text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all shadow-2xs"
+                placeholder="Search orders, products, SKUs across all channels..."
+                className="w-full pl-9 pr-14 py-2 sm:py-2.5 text-xs sm:text-sm bg-gray-50/90 border border-gray-200 rounded-xl text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all shadow-2xs"
               />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setIsSearchFocused(false);
-                  }}
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-xs font-medium text-gray-400 hover:text-gray-700 cursor-pointer"
-                >
-                  Clear
-                </button>
-              )}
+              <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center gap-1">
+                {searchQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setIsSearchFocused(false);
+                    }}
+                    className="text-xs font-medium text-gray-400 hover:text-gray-700 cursor-pointer px-1"
+                  >
+                    Clear
+                  </button>
+                ) : (
+                  <kbd className="hidden sm:inline-block text-[10px] font-mono text-gray-400 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded select-none pointer-events-none">
+                    ⌘K
+                  </kbd>
+                )}
+              </div>
             </div>
 
             {/* Live Search Results Dropdown */}

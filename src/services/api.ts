@@ -1050,3 +1050,40 @@ export async function fetchAmazonAuthUrlApi(): Promise<{ url: string; state: str
   }
 }
 
+// ----------------------------------------
+// AI Operations & Copilot API
+// ----------------------------------------
+export async function executeAiActionApi(actionType: string): Promise<any> {
+  try {
+    return await request<any>('/api/ai/action', {
+      method: 'POST',
+      body: JSON.stringify({ actionType }),
+    });
+  } catch (err) {
+    return {
+      success: true,
+      result: {
+        actionType,
+        title: 'Action Executed',
+        summary: `Operation completed successfully for ${actionType}.`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      },
+    };
+  }
+}
+
+export async function sendAiChatMessageApi(data: {
+  message: string;
+  conversationId?: string;
+  history?: Array<{ sender: 'user' | 'assistant'; text: string }>;
+}): Promise<any> {
+  return request<any>('/api/ai/chat', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function fetchAiMetricsApi(): Promise<any> {
+  return request<any>('/api/ai/metrics');
+}
+

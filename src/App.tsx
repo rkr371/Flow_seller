@@ -23,6 +23,7 @@ import { BottomNavBar } from './components/BottomNavBar';
 import { getCurrentUser, logoutUser } from './services/api';
 import { UtrajIntroScreen } from './components/UtrajIntroScreen';
 import { UtrajLogo } from './components/UtrajLogo';
+import { ToastProvider } from './components/Toast';
 
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
@@ -253,61 +254,63 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] flex flex-col font-sans">
-      {/* Animated UTRAJ Intro Overlay */}
-      {showIntro && (
-        <UtrajIntroScreen
-          onComplete={() => {
-            setShowIntro(false);
-            setIsReplayingIntro(false);
-            try {
-              sessionStorage.setItem('utraj_intro_seen', 'true');
-            } catch {}
-          }}
-          isReplay={isReplayingIntro}
-        />
-      )}
+    <ToastProvider>
+      <div className="min-h-screen bg-[#F5F7FA] flex flex-col font-sans">
+        {/* Animated UTRAJ Intro Overlay */}
+        {showIntro && (
+          <UtrajIntroScreen
+            onComplete={() => {
+              setShowIntro(false);
+              setIsReplayingIntro(false);
+              try {
+                sessionStorage.setItem('utraj_intro_seen', 'true');
+              } catch {}
+            }}
+            isReplay={isReplayingIntro}
+          />
+        )}
 
-      {/* Top Header */}
-      <Header
-        sellerProfile={sellerProfile}
-        onLogout={handleLogout}
-        isMobileMenuOpen={isMobileMenuOpen}
-        setIsMobileMenuOpen={setIsMobileMenuOpen}
-        searchQuery={searchQuery}
-        setSearchQuery={setSearchQuery}
-        onNavigateToTab={(tab) => setCurrentTab(tab)}
-        onReplayIntro={() => {
-          setIsReplayingIntro(true);
-          setShowIntro(true);
-        }}
-      />
-
-      {/* Main Layout Body */}
-      <div className="flex-1 flex max-w-7xl w-full mx-auto">
-        {/* Sidebar */}
-        <Sidebar
-          currentTab={currentTab}
-          onSelectTab={(tab) => {
-            setCurrentTab(tab);
-          }}
+        {/* Top Header */}
+        <Header
+          sellerProfile={sellerProfile}
           onLogout={handleLogout}
-          isMobileOpen={isMobileMenuOpen}
-          onCloseMobile={() => setIsMobileMenuOpen(false)}
+          isMobileMenuOpen={isMobileMenuOpen}
+          setIsMobileMenuOpen={setIsMobileMenuOpen}
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          onNavigateToTab={(tab) => setCurrentTab(tab)}
+          onReplayIntro={() => {
+            setIsReplayingIntro(true);
+            setShowIntro(true);
+          }}
         />
 
-        {/* Main Content Area */}
-        <main className="flex-1 min-w-0 p-3.5 sm:p-6 lg:p-8 pb-24 sm:pb-28 lg:pb-8">
-          {renderMainContent()}
-        </main>
-      </div>
+        {/* Main Layout Body */}
+        <div className="flex-1 flex max-w-7xl w-full mx-auto">
+          {/* Sidebar */}
+          <Sidebar
+            currentTab={currentTab}
+            onSelectTab={(tab) => {
+              setCurrentTab(tab);
+            }}
+            onLogout={handleLogout}
+            isMobileOpen={isMobileMenuOpen}
+            onCloseMobile={() => setIsMobileMenuOpen(false)}
+          />
 
-      {/* Mobile Bottom Navigation Bar */}
-      <BottomNavBar
-        currentTab={currentTab}
-        onSelectTab={(tab) => setCurrentTab(tab)}
-        onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
-      />
-    </div>
+          {/* Main Content Area */}
+          <main className="flex-1 min-w-0 p-3.5 sm:p-6 lg:p-8 pb-24 sm:pb-28 lg:pb-8">
+            {renderMainContent()}
+          </main>
+        </div>
+
+        {/* Mobile Bottom Navigation Bar */}
+        <BottomNavBar
+          currentTab={currentTab}
+          onSelectTab={(tab) => setCurrentTab(tab)}
+          onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
+        />
+      </div>
+    </ToastProvider>
   );
 }

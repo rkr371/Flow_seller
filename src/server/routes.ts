@@ -1,6 +1,9 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import { storage } from './storage.ts';
+import { mongoStorage } from './db/mongoStorage.ts';
+import { checkMongoHealth, isMongoConnected } from './db/mongodb.ts';
+import { runMongoTestSuite } from './mongoTestSuite.ts';
 import { createToken, hashPassword, verifyPassword, verifyToken, TokenPayload } from './auth.ts';
 import { amazonRouter } from './amazon/routes.ts';
 import { aiRouter } from './ai/routes.ts';
@@ -41,16 +44,53 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
 // ----------------------------------------
 // System & Health Endpoints
 // ----------------------------------------
-apiRouter.get('/health', (req, res) => {
+apiRouter.get('/health', async (req, res) => {
+  const mongoHealth = await checkMongoHealth();
   res.json({
     status: 'ok',
     timestamp: new Date().toISOString(),
     service: 'FlowSeller AI API Backend',
     database: {
-      type: 'Firestore & Relational ORM Ready',
-      connected: true,
+      type: 'MongoDB Atlas (Primary) & Multi-Tenant Cache',
+      mongodb: {
+        connected: mongoHealth.connected,
+        database: mongoHealth.database,
+        uriConfigured: mongoHealth.uriConfigured,
+        sanitizedUri: mongoHealth.sanitizedUri,
+        latencyMs: mongoHealth.latencyMs,
+      },
+      fallbackStorage: {
+        active: true,
+        type: 'In-Memory State + SQL Ready',
+      },
     },
   });
+});
+
+// GET /api/mongodb/health
+// Safe database health-check endpoint without exposing credentials
+apiRouter.get('/mongodb/health', async (req, res) => {
+  try {
+    const health = await checkMongoHealth();
+    res.json(health);
+  } catch (error: any) {
+    res.status(500).json({
+      connected: false,
+      error: error.message || 'Database health check failed',
+      timestamp: new Date().toISOString(),
+    });
+  }
+});
+
+// GET /api/mongodb/test
+// Comprehensive 15-test automated verification suite for MongoDB Atlas integration
+apiRouter.get('/mongodb/test', async (req, res) => {
+  try {
+    const report = await runMongoTestSuite();
+    res.json(report);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to execute MongoDB test suite' });
+  }
 });
 
 apiRouter.post('/seed', requireAuth, async (req: AuthenticatedRequest, res) => {
@@ -553,10 +593,10 @@ apiRouter.delete('/products/:id', requireAuth, async (req: AuthenticatedRequest,
 });
 
 // POST /api/products/upload-image
-// Validates file types and sizes, saves to permanent hosted storage uploads/
+// Validates file types and sizes, saves to permanent hosted storage uploads/ and stores metadata in MongoDB
 apiRouter.post('/products/upload-image', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
-    const { imageBase64, filename, mimeType } = req.body;
+    const { imageBase64, filename, mimeType, productId } = req.body;
 
     if (!imageBase64 || !filename) {
       return res.status(400).json({ error: 'Missing imageBase64 or filename in upload request.' });
@@ -568,12 +608,36 @@ apiRouter.post('/products/upload-image', requireAuth, async (req: AuthenticatedR
     const detectedMime = mimeType || 'image/jpeg';
 
     const saved = await saveUploadedFile(buffer, filename, detectedMime);
+
+    // Persist image metadata to MongoDB Atlas (Phase 7: productImages collection)
+    const businessId = `biz_${req.user!.userId}`;
+    let imageRecordId = `img_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    try {
+      const savedDoc = await mongoStorage.saveImageMetadata({
+        id: imageRecordId,
+        businessId,
+        productId: productId || undefined,
+        originalFilename: filename,
+        storageKey: saved.filename,
+        imageUrl: saved.url,
+        mimeType: detectedMime,
+        fileSizeBytes: saved.size,
+      });
+      if (savedDoc) {
+        imageRecordId = savedDoc.id;
+      }
+    } catch (mErr: any) {
+      console.warn('MongoDB saveImageMetadata notice:', mErr?.message);
+    }
+
     res.json({
       success: true,
+      id: imageRecordId,
       url: saved.url,
       filename: saved.filename,
       size: saved.size,
-      message: 'Product image uploaded and securely stored.',
+      mimeType: detectedMime,
+      message: 'Product image uploaded and metadata persisted in MongoDB.',
     });
   } catch (error: any) {
     res.status(400).json({ error: error.message || 'Image upload failed.' });

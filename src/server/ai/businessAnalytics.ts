@@ -1,4 +1,13 @@
-import { DbProduct, DbInventoryItem, DbOrder, DbSellerProfile, DbMarketplaceConnection } from '../storage.ts';
+import {
+  DbProduct,
+  DbInventoryItem,
+  DbOrder,
+  DbSellerProfile,
+  DbMarketplaceConnection,
+  DbMarketplaceListing,
+  DbAutomationRule,
+  DbMarketplaceLog,
+} from '../storage.ts';
 
 export interface CalculatedBusinessMetrics {
   storeName: string;
@@ -63,18 +72,89 @@ export interface CalculatedBusinessMetrics {
       estimatedImpact: string;
     }>;
   };
+  // Expanded Multi-Channel E-Commerce Intelligence
+  listingsHealth: {
+    totalListings: number;
+    publishedListings: number;
+    draftListings: number;
+    validatingListings: number;
+    failedListings: number;
+    attentionListings: Array<{
+      id: string;
+      marketplace: string;
+      title: string;
+      sku: string;
+      status: string;
+      errors: string[];
+    }>;
+    channelBreakdown: Record<string, { total: number; published: number; draft: number; failed: number }>;
+  };
+  priceDiscrepancies: Array<{
+    sku: string;
+    productName: string;
+    centralPrice: number;
+    variations: Array<{
+      marketplace: string;
+      listingPrice: number;
+      difference: number;
+      direction: 'higher' | 'lower' | 'equal';
+    }>;
+  }>;
+  syncDiagnostics: {
+    allOperational: boolean;
+    totalConnections: number;
+    connectedCount: number;
+    failedConnections: Array<{
+      code: string;
+      name: string;
+      status: string;
+      errorStatus?: string;
+      lastSync: string;
+    }>;
+    pendingChannels: Array<{
+      code: string;
+      name: string;
+      status: string;
+    }>;
+    recentErrors: Array<{
+      marketplace: string;
+      type: string;
+      description: string;
+      timestamp: string;
+    }>;
+  };
+  operationalPriorities: Array<{
+    id: string;
+    priority: 'CRITICAL' | 'HIGH' | 'MEDIUM';
+    category: 'Inventory' | 'Catalog' | 'Sync' | 'Orders' | 'Finance';
+    title: string;
+    action: string;
+  }>;
+  automationsSummary: {
+    totalRules: number;
+    activeRules: number;
+    consentPending: number;
+    recentExecutions: Array<{
+      title: string;
+      result: string;
+      summary: string;
+    }>;
+  };
 }
 
 /**
- * Deterministically calculate business figures on the backend.
- * Never relies on language models to do mental math or financial accounting.
+ * Deterministically calculate comprehensive multi-channel business figures on the backend.
+ * Never relies on language models to do mental math, financial accounting, or invented stats.
  */
 export function calculateBusinessMetrics(
   profile: DbSellerProfile | null,
   products: DbProduct[],
   inventory: DbInventoryItem[],
   orders: DbOrder[],
-  connections: DbMarketplaceConnection[]
+  connections: DbMarketplaceConnection[],
+  listings: DbMarketplaceListing[] = [],
+  automations: DbAutomationRule[] = [],
+  logs: DbMarketplaceLog[] = []
 ): CalculatedBusinessMetrics {
   const storeName = profile?.storeName || 'FlowSeller Store';
   const currency = profile?.currency || 'INR (₹)';
@@ -183,7 +263,6 @@ export function calculateBusinessMetrics(
     .sort((a, b) => b.returnCount - a.returnCount);
 
   // 4. Profit & Cost calculations
-  // Product Cost Price mapping
   const costMap = new Map<string, number>();
   products.forEach((p) => {
     const cost = p.numericCostPrice || (p.numericPrice ? Math.round(p.numericPrice * 0.45) : 0);
@@ -196,18 +275,14 @@ export function calculateBusinessMetrics(
     estimatedCogs += unitCost * (ord.quantity || 1);
   });
 
-  // Estimated platform commission & payment gateway fees (~14% average across Indian marketplaces)
   const estimatedPlatformFees = Math.round(totalRevenue * 0.14);
-  // Estimated logistics/shipping cost (~₹70 per shipped order)
   const estimatedShippingCosts = Math.round(orders.length * 75);
-
   const estimatedTotalExpenses = estimatedCogs + estimatedPlatformFees + estimatedShippingCosts;
   const estimatedNetProfit = Math.max(0, totalRevenue - estimatedTotalExpenses);
   const netProfitMarginPct = totalRevenue > 0
     ? Number(((estimatedNetProfit / totalRevenue) * 100).toFixed(1))
     : 0;
 
-  // Specific cost investigation alerts
   const investigateCosts: Array<{ area: string; detail: string; estimatedImpact: string }> = [];
 
   if (overallReturnRatePct > 5) {
@@ -233,6 +308,230 @@ export function calculateBusinessMetrics(
       estimatedImpact: `Up to ₹${Math.round(totalRevenue * 0.08).toLocaleString('en-IN')} potential savings`,
     });
   }
+
+  // 5. Listings Health & Incompleteness Audit
+  let publishedListings = 0;
+  let draftListings = 0;
+  let validatingListings = 0;
+  let failedListings = 0;
+  const attentionListings: Array<{
+    id: string;
+    marketplace: string;
+    title: string;
+    sku: string;
+    status: string;
+    errors: string[];
+  }> = [];
+
+  const channelBreakdown: Record<string, { total: number; published: number; draft: number; failed: number }> = {
+    Amazon: { total: 0, published: 0, draft: 0, failed: 0 },
+    Flipkart: { total: 0, published: 0, draft: 0, failed: 0 },
+    Meesho: { total: 0, published: 0, draft: 0, failed: 0 },
+    Shopify: { total: 0, published: 0, draft: 0, failed: 0 },
+  };
+
+  listings.forEach((l) => {
+    const ch = l.marketplace;
+    if (!channelBreakdown[ch]) {
+      channelBreakdown[ch] = { total: 0, published: 0, draft: 0, failed: 0 };
+    }
+    channelBreakdown[ch].total++;
+
+    if (l.status === 'Published') {
+      publishedListings++;
+      channelBreakdown[ch].published++;
+    } else if (l.status === 'Draft') {
+      draftListings++;
+      channelBreakdown[ch].draft++;
+    } else if (l.status === 'Validating' || l.status === 'Publishing') {
+      validatingListings++;
+    } else if (l.status === 'Failed') {
+      failedListings++;
+      channelBreakdown[ch].failed++;
+    }
+
+    const hasErrors = l.validationErrors && l.validationErrors.length > 0;
+    if (l.status === 'Failed' || l.status === 'Draft' || hasErrors) {
+      attentionListings.push({
+        id: l.id,
+        marketplace: l.marketplace,
+        title: l.title,
+        sku: l.sku,
+        status: l.status,
+        errors: l.validationErrors || (l.status === 'Draft' ? ['Awaiting final attribute validation and publish'] : ['Marketplace publishing rejected']),
+      });
+    }
+  });
+
+  // 6. Cross-Marketplace Price Discrepancies
+  const priceDiscrepancies: Array<{
+    sku: string;
+    productName: string;
+    centralPrice: number;
+    variations: Array<{
+      marketplace: string;
+      listingPrice: number;
+      difference: number;
+      direction: 'higher' | 'lower' | 'equal';
+    }>;
+  }> = [];
+
+  products.forEach((p) => {
+    const pListings = listings.filter((l) => l.productId === p.id || l.sku.toLowerCase() === p.sku.toLowerCase());
+    if (pListings.length > 1) {
+      const centralPrice = p.numericPrice;
+      const variations: Array<{
+        marketplace: string;
+        listingPrice: number;
+        difference: number;
+        direction: 'higher' | 'lower' | 'equal';
+      }> = [];
+
+      let hasDiscrepancy = false;
+      pListings.forEach((pl) => {
+        const diff = pl.numericPrice - centralPrice;
+        if (Math.abs(diff) > 0) {
+          hasDiscrepancy = true;
+        }
+        variations.push({
+          marketplace: pl.marketplace,
+          listingPrice: pl.numericPrice,
+          difference: diff,
+          direction: diff > 0 ? 'higher' : diff < 0 ? 'lower' : 'equal',
+        });
+      });
+
+      if (hasDiscrepancy) {
+        priceDiscrepancies.push({
+          sku: p.sku,
+          productName: p.name,
+          centralPrice,
+          variations,
+        });
+      }
+    }
+  });
+
+  // 7. Synchronization & Connection Diagnostics
+  const failedConnections: Array<{
+    code: string;
+    name: string;
+    status: string;
+    errorStatus?: string;
+    lastSync: string;
+  }> = [];
+
+  const pendingChannels: Array<{
+    code: string;
+    name: string;
+    status: string;
+  }> = [];
+
+  let connectedCount = 0;
+  connections.forEach((c) => {
+    if (c.status === 'Connected' || c.status === 'Demo Mode') {
+      connectedCount++;
+    }
+    if (c.status === 'Synchronization Failed' || c.lastSyncStatus === 'failed') {
+      failedConnections.push({
+        code: c.code,
+        name: c.name,
+        status: c.status,
+        errorStatus: c.errorStatus || c.lastSyncError || 'Sync timeout or API authentication failure',
+        lastSync: c.lastSync,
+      });
+    } else if (c.status === 'Authorization Pending' || c.status === 'Permission Required' || c.status === 'Configuration Required' || c.status === 'Not Connected') {
+      pendingChannels.push({
+        code: c.code,
+        name: c.name,
+        status: c.status,
+      });
+    }
+  });
+
+  const recentErrors = logs
+    .filter((log) => log.status === 'error' || log.status === 'warning')
+    .slice(0, 5)
+    .map((log) => ({
+      marketplace: log.marketplace,
+      type: log.type,
+      description: log.description,
+      timestamp: log.timestamp,
+    }));
+
+  // 8. Operational Priorities (Immediate Action Items)
+  const operationalPriorities: Array<{
+    id: string;
+    priority: 'CRITICAL' | 'HIGH' | 'MEDIUM';
+    category: 'Inventory' | 'Catalog' | 'Sync' | 'Orders' | 'Finance';
+    title: string;
+    action: string;
+  }> = [];
+
+  if (outOfStockSkus > 0) {
+    operationalPriorities.push({
+      id: 'prio_out_of_stock',
+      priority: 'CRITICAL',
+      category: 'Inventory',
+      title: `${outOfStockSkus} SKUs at Zero Inventory`,
+      action: 'Restock immediately to prevent marketplace listing suppression and lost Buy Box ranking.',
+    });
+  }
+
+  if (lowStockSkus > 0) {
+    operationalPriorities.push({
+      id: 'prio_low_stock',
+      priority: 'HIGH',
+      category: 'Inventory',
+      title: `${lowStockSkus} SKUs Below Safety Buffer Threshold`,
+      action: 'Replenish safety buffer units across Amazon and connected channels to prevent overselling.',
+    });
+  }
+
+  if (failedConnections.length > 0) {
+    operationalPriorities.push({
+      id: 'prio_sync_failed',
+      priority: 'CRITICAL',
+      category: 'Sync',
+      title: `${failedConnections.length} Marketplace Connection(s) in Error State`,
+      action: `Review credentials or refresh authorization tokens for ${failedConnections.map((f) => f.name).join(', ')}.`,
+    });
+  }
+
+  if (attentionListings.length > 0) {
+    operationalPriorities.push({
+      id: 'prio_listing_attention',
+      priority: 'HIGH',
+      category: 'Catalog',
+      title: `${attentionListings.length} Marketplace Listing(s) Require Validation or Publishing`,
+      action: 'Open Central Catalog, check attribute validation (ASIN/FSN, HSN, image dimensions), and trigger publish.',
+    });
+  }
+
+  if (priceDiscrepancies.length > 0) {
+    operationalPriorities.push({
+      id: 'prio_price_parity',
+      priority: 'MEDIUM',
+      category: 'Finance',
+      title: `${priceDiscrepancies.length} Product(s) Have Cross-Marketplace Price Disparity`,
+      action: 'Audit channel pricing to prevent marketplace algorithmic penalties or channel margin leakage.',
+    });
+  }
+
+  // 9. Automations Summary
+  const automationsSummary = {
+    totalRules: automations.length,
+    activeRules: automations.filter((a) => a.enabled).length,
+    consentPending: automations.filter((a) => a.requiresConsent && !a.consentGranted).length,
+    recentExecutions: automations
+      .filter((a) => a.lastExecution)
+      .slice(0, 4)
+      .map((a) => ({
+        title: a.title,
+        result: a.lastResult || 'success',
+        summary: a.summary || 'Executed successfully',
+      })),
+  };
 
   return {
     storeName,
@@ -270,11 +569,31 @@ export function calculateBusinessMetrics(
       netProfitMarginPct,
       investigateCosts,
     },
+    listingsHealth: {
+      totalListings: listings.length,
+      publishedListings,
+      draftListings,
+      validatingListings,
+      failedListings,
+      attentionListings,
+      channelBreakdown,
+    },
+    priceDiscrepancies,
+    syncDiagnostics: {
+      allOperational: failedConnections.length === 0,
+      totalConnections: connections.length,
+      connectedCount,
+      failedConnections,
+      pendingChannels,
+      recentErrors,
+    },
+    operationalPriorities,
+    automationsSummary,
   };
 }
 
 /**
- * Builds a strict, privacy-sanitized prompt context for Gemini.
+ * Builds a comprehensive, privacy-sanitized prompt context for Gemini.
  * NO customer names, NO phone numbers, NO customer emails, NO shipping addresses are passed.
  */
 export function buildSanitizedAiContext(metrics: CalculatedBusinessMetrics): string {
@@ -294,13 +613,24 @@ export function buildSanitizedAiContext(metrics: CalculatedBusinessMetrics): str
     ? metrics.inventoryStatus.outOfStockItems.map((i) => `• ${i.product} (SKU: ${i.sku})`).join('\n')
     : 'None (no SKUs at 0 stock)';
 
-  const returnsSummary = metrics.returnsAnalysis.productsWithReturns.length > 0
-    ? metrics.returnsAnalysis.productsWithReturns.map((r) => `• ${r.product}: ${r.returnCount} returns`).join('\n')
-    : 'No recorded product returns';
+  const listingsAttentionSummary = metrics.listingsHealth.attentionListings.length > 0
+    ? metrics.listingsHealth.attentionListings.map((l) => `• [${l.marketplace}] ${l.title} (SKU: ${l.sku}) - Status: ${l.status}. Issues: ${l.errors.join('; ')}`).join('\n')
+    : 'All channel listings are published and healthy with 0 validation errors.';
 
-  const costsSummary = metrics.profitAndCosts.investigateCosts
-    .map((c) => `• ${c.area}: ${c.detail} [Impact: ${c.estimatedImpact}]`)
-    .join('\n');
+  const priceDiscrepancySummary = metrics.priceDiscrepancies.length > 0
+    ? metrics.priceDiscrepancies.map((p) => {
+        const diffs = p.variations.map((v) => `${v.marketplace}: ₹${v.listingPrice} (${v.difference >= 0 ? '+' : ''}₹${v.difference} vs base)`).join(', ');
+        return `• ${p.productName} (SKU: ${p.sku}, Base: ₹${p.centralPrice}): ${diffs}`;
+      }).join('\n')
+    : 'Price parity maintained across all connected channels.';
+
+  const syncStatusSummary = metrics.syncDiagnostics.failedConnections.length > 0
+    ? metrics.syncDiagnostics.failedConnections.map((f) => `• 🚨 ${f.name}: Status: ${f.status}. Error: ${f.errorStatus}`).join('\n')
+    : `All ${metrics.syncDiagnostics.connectedCount} connected channels operational with 0 synchronization errors.`;
+
+  const prioritiesSummary = metrics.operationalPriorities.length > 0
+    ? metrics.operationalPriorities.map((p, idx) => `${idx + 1}. [${p.priority}] ${p.title} (${p.category}) -> ${p.action}`).join('\n')
+    : 'All systems green: Inventory balanced, listings published, zero synchronization errors.';
 
   return `
 [STORE PROFILE]
@@ -333,13 +663,28 @@ ${lowStockSummary}
 Out of Stock List:
 ${outOfStockSummary}
 
+[CATALOG LISTINGS HEALTH]
+- Total Marketplace Listings: ${metrics.listingsHealth.totalListings}
+- Published Listings: ${metrics.listingsHealth.publishedListings}
+- Draft Listings: ${metrics.listingsHealth.draftListings}
+- Failed Listings: ${metrics.listingsHealth.failedListings}
+Listings Needing Attention / Validation Warnings:
+${listingsAttentionSummary}
+
+[CROSS-MARKETPLACE PRICE PARITY & DISCREPANCIES]
+${priceDiscrepancySummary}
+
+[SYNCHRONIZATION & API HEALTH]
+${syncStatusSummary}
+
+[OPERATIONAL PRIORITIES & ACTION QUEUE]
+${prioritiesSummary}
+
 [RETURNS & RETURN RATES]
 - Total Returned Orders: ${metrics.returnsAnalysis.totalReturnedOrders}
 - Overall Return Rate: ${metrics.returnsAnalysis.overallReturnRatePct}%
-Products with Returns:
-${returnsSummary}
 
-[BUSINESS COSTS TO INVESTIGATE]
-${costsSummary}
+[ACTIVE AUTOMATIONS]
+- Active Rules: ${metrics.automationsSummary.activeRules} of ${metrics.automationsSummary.totalRules}
 `.trim();
 }
