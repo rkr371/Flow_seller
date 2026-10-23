@@ -57,6 +57,11 @@ const tabDescriptions: Record<
     desc: 'Official Amazon SP-API and multi-channel store connections.',
     icon: Store,
   },
+  Automations: {
+    title: 'Automation Center',
+    desc: 'Autonomous multi-marketplace operational safeguards, low-stock triggers, and sync health.',
+    icon: Store,
+  },
   Analytics: {
     title: 'Sales & Market Analytics',
     desc: 'Multi-platform sales breakdowns, channel share, and demand forecasting.',

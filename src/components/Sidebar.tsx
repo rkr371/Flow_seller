@@ -15,7 +15,8 @@ import {
   Settings,
   LogOut,
   ChevronRight,
-  X
+  X,
+  Cpu,
 } from 'lucide-react';
 import { NavItemKey } from '../types';
 import { UtrajLogo } from './UtrajLogo';
@@ -42,6 +43,7 @@ const navItems: NavItemConfig[] = [
   { key: 'Products', label: 'Products', icon: Package },
   { key: 'Listings', label: 'Listings', icon: Layers },
   { key: 'Marketplaces', label: 'Marketplaces', icon: Store, badge: '4 Channels' },
+  { key: 'Automations', label: 'Automation Center', icon: Cpu, badge: '7 Rules' },
   { key: 'Analytics', label: 'Analytics', icon: BarChart3 },
   { key: 'Profit', label: 'Profit', icon: TrendingUp },
   { key: 'Shipping', label: 'Shipping', icon: Truck },

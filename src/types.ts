@@ -5,6 +5,7 @@ export type NavItemKey =
   | 'Products'
   | 'Listings'
   | 'Marketplaces'
+  | 'Automations'
   | 'Analytics'
   | 'Profit'
   | 'Shipping'
@@ -15,12 +16,17 @@ export type NavItemKey =
 
 export type MarketplaceConnectionStatus =
   | 'Not Connected'
-  | 'Connecting'
+  | 'Authorization Pending'
   | 'Connected'
+  | 'Synchronization in Progress'
+  | 'Synchronization Failed'
+  | 'Permission Required'
+  | 'Configuration Required'
+  | 'Demo Mode'
+  // Legacy compatibility aliases
+  | 'Connecting'
   | 'Syncing'
   | 'Sync Failed'
-  | 'Permission Required'
-  | 'Demo Mode'
   | 'Demo Connected'
   | 'Disconnected';
 
@@ -28,6 +34,12 @@ export interface MarketplaceCardData {
   id: string;
   name: string;
   code: 'amazon' | 'flipkart' | 'meesho' | 'shopify';
+  provider?: 'amazon' | 'flipkart' | 'meesho' | 'shopify';
+  storeId?: string;
+  storeName?: string;
+  externalStoreId?: string;
+  credentialsRef?: string;
+  errorStatus?: string;
   status: MarketplaceConnectionStatus;
   accountName?: string;
   isDemoMode?: boolean;
@@ -44,6 +56,52 @@ export interface MarketplaceCardData {
   lastSyncStatus?: 'success' | 'failed';
   lastSyncError?: string;
   permissions?: string[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface MarketplaceStoreConnection {
+  id: string;
+  userId?: string;
+  code: 'amazon' | 'flipkart' | 'meesho' | 'shopify';
+  provider: 'amazon' | 'flipkart' | 'meesho' | 'shopify';
+  storeId: string;
+  storeName: string;
+  externalStoreId: string;
+  status: MarketplaceConnectionStatus;
+  permissions: string[];
+  createdAt: string;
+  lastSync: string;
+  lastSyncAt?: string;
+  lastSyncStatus?: 'success' | 'failed';
+  errorStatus?: string;
+  credentialsRef?: string;
+  isDemoMode?: boolean;
+}
+
+export interface AutomationRule {
+  id: string;
+  ruleKey: string;
+  key?: string;
+  title: string;
+  description: string;
+  category: 'inventory' | 'orders' | 'sync' | 'listings' | 'reports';
+  requiredPermissions: string[];
+  configOptions: {
+    threshold?: number;
+    bufferUnits?: number;
+    frequency?: string;
+    targetChannels?: string[];
+    notifyChannels?: string[];
+    [key: string]: any;
+  };
+  enabled: boolean;
+  requiresConsent: boolean;
+  consentGranted: boolean;
+  lastExecution?: string;
+  lastResult?: 'success' | 'warning' | 'error' | 'idle';
+  recentErrors?: string[];
+  summary?: string;
 }
 
 export interface MarketplaceActivityLog {

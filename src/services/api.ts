@@ -4,6 +4,8 @@ import {
   ProductItem,
   MarketplaceCardData,
   SellerProfile,
+  AutomationRule,
+  MarketplaceStoreConnection,
 } from '../types';
 import { initialOrders, initialInventory, initialProducts } from '../data/mockData';
 
@@ -854,6 +856,82 @@ export async function syncMarketplaceInventoryStockApi(
   return request(`/api/marketplaces/${code}/inventory-sync`, {
     method: 'PUT',
     body: JSON.stringify({ syncStockFromCatalog }),
+  });
+}
+
+// Multi-Store Management (Module 4)
+export async function addMarketplaceStoreApi(data: {
+  code: string;
+  storeName: string;
+  externalStoreId: string;
+  accountName?: string;
+  isDemoMode?: boolean;
+  permissions?: string[];
+}): Promise<{ success: boolean; store: MarketplaceCardData }> {
+  return request<{ success: boolean; store: MarketplaceCardData }>('/api/marketplaces/stores', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteMarketplaceStoreApi(id: string): Promise<{ success: boolean; message: string }> {
+  return request<{ success: boolean; message: string }>(`/api/marketplaces/stores/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchMarketplaceRequirementsApi(code: string): Promise<any> {
+  return request<any>(`/api/marketplaces/${code}/requirements`);
+}
+
+// Shopify Official Authorization (Module 3)
+export async function initiateShopifyOAuthApi(shop: string): Promise<{ authUrl: string; state: string; shop: string; redirectUri: string }> {
+  return request<{ authUrl: string; state: string; shop: string; redirectUri: string }>(
+    `/api/marketplace/shopify/auth?shop=${encodeURIComponent(shop)}`
+  );
+}
+
+export async function connectShopifyManualTokenApi(
+  shop: string,
+  accessToken: string,
+  storeName?: string
+): Promise<{ success: boolean; connection: MarketplaceCardData }> {
+  return request<{ success: boolean; connection: MarketplaceCardData }>('/api/marketplace/shopify/manual-token', {
+    method: 'POST',
+    body: JSON.stringify({ shop, accessToken, storeName }),
+  });
+}
+
+// Automation Center API (Module 9)
+export async function fetchAutomationRulesApi(): Promise<AutomationRule[]> {
+  try {
+    return await request<AutomationRule[]>('/api/automations');
+  } catch {
+    return [];
+  }
+}
+
+export async function updateAutomationRuleApi(
+  ruleKey: string,
+  data: Partial<AutomationRule>
+): Promise<{ success: boolean; rule: AutomationRule }> {
+  return request<{ success: boolean; rule: AutomationRule }>(`/api/automations/${ruleKey}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function runAutomationRuleApi(
+  ruleKey: string
+): Promise<{ success: boolean; result: string; details?: any }> {
+  return request<{ success: boolean; result: string; details?: any }>(`/api/automations/${ruleKey}/run`, {
+    method: 'POST',
+  });
+}
+
+export async function runAllAutomationsApi(): Promise<{ success: boolean; results: any[] }> {
+  return request<{ success: boolean; results: any[] }>('/api/automations/run-all', {
+    method: 'POST',
   });
 }
 

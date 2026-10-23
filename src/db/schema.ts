@@ -133,12 +133,21 @@ export const marketplaceConnections = pgTable('marketplace_connections', {
     .references(() => users.id, { onDelete: 'cascade' })
     .notNull(),
   code: text('code').notNull(), // amazon, flipkart, meesho, shopify
+  provider: text('provider'),
   name: text('name').notNull(),
+  storeId: text('store_id'),
+  storeName: text('store_name'),
+  externalStoreId: text('external_store_id'),
   status: text('status').notNull().default('Connected'),
+  credentialsRef: text('credentials_ref'),
+  errorStatus: text('error_status'),
+  permissions: text('permissions'), // JSON string array
+  isDemoMode: boolean('is_demo_mode').default(false),
   ordersCount: integer('orders_count').notNull().default(0),
   salesVolume: text('sales_volume').notNull().default('₹0'),
   activeListings: integer('active_listings').notNull().default(0),
   lastSync: text('last_sync').notNull().default('Just now'),
+  lastSyncAt: timestamp('last_sync_at'),
   createdAt: timestamp('created_at').defaultNow(),
   updatedAt: timestamp('updated_at').defaultNow(),
 });
@@ -217,6 +226,28 @@ export const productMarketplaceListings = pgTable('product_marketplace_listings'
   updatedAt: timestamp('updated_at').defaultNow(),
 });
 
+// 12. Automation Rules Table
+export const automationRules = pgTable('automation_rules', {
+  id: serial('id').primaryKey(),
+  sellerId: integer('seller_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  ruleKey: text('rule_key').notNull(),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  category: text('category').notNull().default('inventory'),
+  requiredPermissions: text('required_permissions'),
+  configOptions: text('config_options'), // JSON string
+  enabled: boolean('enabled').notNull().default(false),
+  requiresConsent: boolean('requires_consent').notNull().default(true),
+  consentGranted: boolean('consent_granted').notNull().default(false),
+  lastExecution: timestamp('last_execution'),
+  lastResult: text('last_result'),
+  recentErrors: text('recent_errors'), // JSON string
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
 // Relations
 export const usersRelations = relations(users, ({ one, many }) => ({
   sellerProfile: one(sellerProfiles, {
@@ -228,6 +259,7 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   inventory: many(inventory),
   orders: many(orders),
   marketplaces: many(marketplaceConnections),
+  automationRules: many(automationRules),
   salesRecords: many(salesRecords),
   businessExpenses: many(businessExpenses),
   notifications: many(notifications),

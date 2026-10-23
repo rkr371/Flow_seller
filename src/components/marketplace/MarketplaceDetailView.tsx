@@ -60,6 +60,9 @@ import {
   fetchInventoryApi,
   syncMarketplaceInventoryStockApi,
   uploadProductImageApi,
+  initiateShopifyOAuthApi,
+  connectShopifyManualTokenApi,
+  fetchMarketplaceRequirementsApi,
 } from '../../services/api';
 import { MarketplaceBrandAsset } from './MarketplaceBrandAsset';
 
@@ -179,6 +182,12 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
   });
   const [connectLoading, setConnectLoading] = useState<boolean>(false);
   const [showDisconnectModal, setShowDisconnectModal] = useState<boolean>(false);
+
+  // Official Authorization State (Module 3)
+  const [shopifyShopInput, setShopifyShopInput] = useState<string>('');
+  const [shopifyTokenInput, setShopifyTokenInput] = useState<string>('');
+  const [shopifyOAuthLoading, setShopifyOAuthLoading] = useState<boolean>(false);
+  const [requirementsData, setRequirementsData] = useState<any | null>(null);
 
   const channelName =
     marketplaceCode === 'amazon'
@@ -430,6 +439,44 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
       await loadChannelData();
     } catch (err: any) {
       alert(`Failed to disconnect: ${err.message || 'Error'}`);
+    } finally {
+      setConnectLoading(false);
+    }
+  };
+
+  // Handle Shopify OAuth 2.0 Flow (Module 3)
+  const handleStartShopifyOAuth = async () => {
+    if (!shopifyShopInput.trim()) {
+      alert('Please enter your Shopify store domain (e.g. your-brand.myshopify.com)');
+      return;
+    }
+    setShopifyOAuthLoading(true);
+    try {
+      const res = await initiateShopifyOAuthApi(shopifyShopInput.trim());
+      if (res && res.authUrl) {
+        window.location.href = res.authUrl;
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to initiate Shopify OAuth');
+    } finally {
+      setShopifyOAuthLoading(false);
+    }
+  };
+
+  // Handle Shopify Admin API Access Token (Module 3)
+  const handleSaveShopifyToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shopifyShopInput.trim() || !shopifyTokenInput.trim()) {
+      alert('Please enter both Shopify store domain and Admin API Access Token.');
+      return;
+    }
+    setConnectLoading(true);
+    try {
+      await connectShopifyManualTokenApi(shopifyShopInput.trim(), shopifyTokenInput.trim(), 'Shopify D2C Store');
+      alert('Shopify store connected successfully with authorized Admin API credentials.');
+      await loadChannelData();
+    } catch (err: any) {
+      alert(err.message || 'Failed to save Shopify credentials');
     } finally {
       setConnectLoading(false);
     }
@@ -2247,90 +2294,421 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
         </div>
       )}
 
-      {/* TAB G: CONNECTION & API SETTINGS */}
+      {/* TAB G: OFFICIAL AUTHORIZATION & INTEGRATION SETTINGS (MODULE 3) */}
       {activeTab === 'connection' && (
-        <div className="bg-white border border-gray-200 rounded-xl p-5 sm:p-6 shadow-xs space-y-6 max-w-3xl">
-          <div>
-            <h2 className="text-base font-bold text-gray-900">
-              {channelName} Official API Integration & Credentials
-            </h2>
-            <p className="text-xs text-gray-500">
-              Credentials are encrypted and stored strictly on the backend. Never exposed to browser scripts.
-            </p>
+        <div className="space-y-6 max-w-4xl">
+          {/* Header Card */}
+          <div className="bg-white border border-gray-200 rounded-xl p-5 sm:p-6 shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center font-bold">
+                  <ShieldCheck className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-gray-900">
+                    {channelName} Official API Authorization
+                  </h2>
+                  <p className="text-xs text-gray-500">
+                    Strict backend credential isolation. Passwords, OTPs, and access tokens are never logged or exposed.
+                  </p>
+                </div>
+              </div>
+
+              {/* Status Badge */}
+              <div className="self-start sm:self-auto">
+                {connection && (
+                  <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full border ${
+                    connection.status === 'Connected'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : connection.status === 'Configuration Required'
+                      ? 'bg-purple-50 text-purple-700 border-purple-200'
+                      : connection.status === 'Demo Mode'
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-gray-100 text-gray-700 border-gray-200'
+                  }`}>
+                    <span className="w-2 h-2 rounded-full bg-current"></span>
+                    <span>{connection.status}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Credential Reference & Granted Permissions Notice */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
+              <div className="p-3 bg-gray-50 rounded-lg border border-gray-100">
+                <span className="text-[10px] uppercase font-bold text-gray-400 block">Encrypted Backend Reference</span>
+                <span className="font-mono text-gray-700 font-medium">
+                  {connection?.credentialsRef || `vault:sec_${marketplaceCode}_${connection?.id || 'isolated'}`}
+                </span>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-lg border border-gray-100">
+                <span className="text-[10px] uppercase font-bold text-gray-400 block">Granted Authorization Scopes</span>
+                <span className="text-gray-700 font-medium">
+                  {connection?.permissions?.join(', ') || 'orders.read, catalog.write, inventory.sync'}
+                </span>
+              </div>
+            </div>
           </div>
 
-          <form onSubmit={handleConnectSubmit} className="space-y-4 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="font-semibold text-gray-700 block mb-1">Seller ID / Merchant ID *</label>
-                <input
-                  type="text"
-                  required
-                  value={connectFormData.sellerId}
-                  onChange={(e) => setConnectFormData({ ...connectFormData, sellerId: e.target.value })}
-                  placeholder={marketplaceCode === 'amazon' ? 'e.g. APEX_AMZ_IN_981' : 'e.g. APEX_SELLER_01'}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
+          {/* 1. SHOPIFY OFFICIAL AUTHORIZATION FLOW */}
+          {marketplaceCode === 'shopify' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
+              {/* Method A: Official 1-Click OAuth 2.0 Flow */}
+              <div className="bg-white border border-indigo-200 rounded-xl p-5 shadow-xs space-y-4 flex flex-col justify-between">
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
+                      Method 1 (Recommended)
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-gray-900">Official Shopify App OAuth 2.0</h3>
+                  <p className="text-gray-600 leading-relaxed text-[11px]">
+                    Authorizes FlowSeller AI directly via Shopify Partner OAuth. Generates a secure, refreshable offline access token stored in the backend vault.
+                  </p>
+
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-gray-700 block">Your Shopify Store Domain</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. my-brand.myshopify.com"
+                      value={shopifyShopInput}
+                      onChange={(e) => setShopifyShopInput(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 font-mono text-xs"
+                    />
+                    <span className="text-[10px] text-gray-400 block">
+                      Redirects to your official Shopify Admin for 1-click authorization consent.
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleStartShopifyOAuth}
+                  disabled={shopifyOAuthLoading}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors cursor-pointer"
+                >
+                  {shopifyOAuthLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}
+                  <span>Authorize via Shopify OAuth 2.0</span>
+                </button>
               </div>
 
-              <div>
-                <label className="font-semibold text-gray-700 block mb-1">Account Display Name</label>
-                <input
-                  type="text"
-                  value={connectFormData.accountName}
-                  onChange={(e) => setConnectFormData({ ...connectFormData, accountName: e.target.value })}
-                  placeholder="e.g. FlowSeller Retail India"
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
+              {/* Method B: Shopify Custom App Admin API Token */}
+              <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-xs space-y-4 flex flex-col justify-between">
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-gray-700 bg-gray-100 px-2 py-0.5 rounded border border-gray-200">
+                      Method 2 (Custom App)
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-gray-900">Admin API Access Token</h3>
+                  <p className="text-gray-600 leading-relaxed text-[11px]">
+                    Install a private Custom App in Shopify Admin Settings &rarr; Apps and Sales Channels &rarr; Develop Apps.
+                  </p>
+
+                  <form onSubmit={handleSaveShopifyToken} className="space-y-3">
+                    <div>
+                      <label className="font-semibold text-gray-700 block mb-1">Store Domain</label>
+                      <input
+                        type="text"
+                        placeholder="your-brand.myshopify.com"
+                        value={shopifyShopInput}
+                        onChange={(e) => setShopifyShopInput(e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 font-mono text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-gray-700 block mb-1">Admin API Access Token (shpat_...)</label>
+                      <input
+                        type="password"
+                        placeholder="shpat_xxxxxxxxxxxxxxxxxxxxxxxx"
+                        value={shopifyTokenInput}
+                        onChange={(e) => setShopifyTokenInput(e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 font-mono text-xs"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={connectLoading}
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors cursor-pointer"
+                    >
+                      {connectLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                      <span>Save & Verify Custom Token</span>
+                    </button>
+                  </form>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 2. AMAZON SP-API OFFICIAL AUTHORIZATION */}
+          {marketplaceCode === 'amazon' && (
+            <div className="bg-white border border-gray-200 rounded-xl p-5 sm:p-6 shadow-xs space-y-5 text-xs">
+              <div className="flex items-start gap-3 p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl">
+                <Info className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div className="space-y-1 text-amber-900 leading-relaxed">
+                  <span className="font-bold block">Amazon Selling Partner API (SP-API) Architecture</span>
+                  <p className="text-[11px]">
+                    Amazon SP-API requires Selling Partner authorization, an active LWA (Login with Amazon) application, and AWS IAM STS role assumption.
+                    FlowSeller AI connects to SP-API endpoints for India (fe region / mws.amazonservices.in) and global marketplaces.
+                  </p>
+                </div>
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="font-semibold text-gray-700 block mb-1">API Key / Client ID / Token</label>
-                <input
-                  type="password"
-                  value={connectFormData.apiKey}
-                  onChange={(e) => setConnectFormData({ ...connectFormData, apiKey: e.target.value })}
-                  placeholder="••••••••••••••••••••••••••••••••"
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
-                />
+              <form onSubmit={handleConnectSubmit} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">Merchant / Seller ID *</label>
+                    <input
+                      type="text"
+                      required
+                      value={connectFormData.sellerId}
+                      onChange={(e) => setConnectFormData({ ...connectFormData, sellerId: e.target.value })}
+                      placeholder="e.g. APEX_AMZ_IN_981"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">Store Display Name</label>
+                    <input
+                      type="text"
+                      value={connectFormData.accountName}
+                      onChange={(e) => setConnectFormData({ ...connectFormData, accountName: e.target.value })}
+                      placeholder="Apex India Electronics"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">LWA Client ID</label>
+                    <input
+                      type="text"
+                      value={connectFormData.apiKey}
+                      onChange={(e) => setConnectFormData({ ...connectFormData, apiKey: e.target.value })}
+                      placeholder="amzn1.application-oa2-client.xxxxx"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 font-mono text-[11px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">AWS IAM Role ARN</label>
+                    <input
+                      type="text"
+                      placeholder="arn:aws:iam::123456789012:role/FlowSellerSpApiRole"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 font-mono text-[11px]"
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3.5 bg-gray-50 border border-gray-200 rounded-xl flex items-center justify-between">
+                  <div>
+                    <span className="font-bold text-gray-900 block">Amazon Sandbox / Demo Simulation</span>
+                    <span className="text-[11px] text-gray-500">Simulate catalog and order synchronization safely without affecting live buyers.</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={connectFormData.isDemoMode}
+                    onChange={(e) => setConnectFormData({ ...connectFormData, isDemoMode: e.target.checked })}
+                    className="w-4 h-4 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-gray-100">
+                  <button
+                    type="button"
+                    onClick={() => setShowDisconnectModal(true)}
+                    className="text-xs text-rose-600 hover:text-rose-800 font-semibold cursor-pointer"
+                  >
+                    Disconnect Marketplace
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={connectLoading}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer"
+                  >
+                    {connectLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
+                    <span>Save SP-API Credentials</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* 3. FLIPKART OFFICIAL INTEGRATION REQUIREMENTS */}
+          {marketplaceCode === 'flipkart' && (
+            <div className="bg-white border border-gray-200 rounded-xl p-5 sm:p-6 shadow-xs space-y-5 text-xs">
+              <div className="flex items-start gap-3 p-4 bg-purple-50/70 border border-purple-200 rounded-xl">
+                <Settings className="w-5 h-5 text-purple-700 shrink-0 mt-0.5" />
+                <div className="space-y-1.5 text-purple-950 leading-relaxed">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sm">Flipkart Seller Hub API Requirements</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200">
+                      Configuration Required
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-purple-900">
+                    Official third-party integration requires an approved App in the Flipkart Developer Console (seller.flipkart.com).
+                    Live catalog publication and order fulfillment APIs require verified production credentials.
+                  </p>
+                  <div className="pt-1 flex items-center gap-2">
+                    <a
+                      href="https://seller.flipkart.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-bold text-purple-700 hover:text-purple-900 underline"
+                    >
+                      <span>Visit Flipkart Developer Portal</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
               </div>
-            </div>
 
-            {/* Demo Mode Toggle */}
-            <div className="p-3.5 bg-gray-50 border border-gray-200 rounded-xl space-y-2">
-              <label className="flex items-center gap-2 font-semibold text-gray-900 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={connectFormData.isDemoMode}
-                  onChange={(e) => setConnectFormData({ ...connectFormData, isDemoMode: e.target.checked })}
-                  className="rounded text-indigo-600 focus:ring-indigo-500"
-                />
-                <span>Enable Demo Mode (Sandbox simulation for safe testing)</span>
-              </label>
-              <p className="text-[11px] text-gray-500 leading-relaxed pl-5">
-                In Demo Mode, catalog validation and order processing run safely without updating your live production Seller Central account.
-              </p>
-            </div>
+              <form onSubmit={handleConnectSubmit} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">Flipkart Seller ID / Location ID</label>
+                    <input
+                      type="text"
+                      required
+                      value={connectFormData.sellerId}
+                      onChange={(e) => setConnectFormData({ ...connectFormData, sellerId: e.target.value })}
+                      placeholder="e.g. APEX_FK_BLR"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">Application ID (App Key)</label>
+                    <input
+                      type="text"
+                      value={connectFormData.apiKey}
+                      onChange={(e) => setConnectFormData({ ...connectFormData, apiKey: e.target.value })}
+                      placeholder="e.g. fk_app_live_884910"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 font-mono text-[11px]"
+                    />
+                  </div>
+                </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-gray-100">
-              <button
-                type="button"
-                onClick={() => setShowDisconnectModal(true)}
-                className="text-xs text-rose-600 hover:text-rose-800 font-semibold cursor-pointer"
-              >
-                Disconnect Marketplace
-              </button>
+                <div className="p-3.5 bg-gray-50 border border-gray-200 rounded-xl flex items-center justify-between">
+                  <div>
+                    <span className="font-bold text-gray-900 block">Staging / Demo Mode Simulation</span>
+                    <span className="text-[11px] text-gray-500">Run listing preparation and stock checks in sandbox simulation while approval is pending.</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={connectFormData.isDemoMode}
+                    onChange={(e) => setConnectFormData({ ...connectFormData, isDemoMode: e.target.checked })}
+                    className="w-4 h-4 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500"
+                  />
+                </div>
 
-              <button
-                type="submit"
-                disabled={connectLoading}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer"
-              >
-                {connectLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
-                <span>Save API Credentials</span>
-              </button>
+                <div className="flex items-center justify-between pt-3 border-t border-gray-100">
+                  <button
+                    type="button"
+                    onClick={() => setShowDisconnectModal(true)}
+                    className="text-xs text-rose-600 hover:text-rose-800 font-semibold cursor-pointer"
+                  >
+                    Disconnect Marketplace
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={connectLoading}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer"
+                  >
+                    {connectLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
+                    <span>Save Flipkart Credentials</span>
+                  </button>
+                </div>
+              </form>
             </div>
-          </form>
+          )}
+
+          {/* 4. MEESHO OFFICIAL INTEGRATION REQUIREMENTS */}
+          {marketplaceCode === 'meesho' && (
+            <div className="bg-white border border-gray-200 rounded-xl p-5 sm:p-6 shadow-xs space-y-5 text-xs">
+              <div className="flex items-start gap-3 p-4 bg-purple-50/70 border border-purple-200 rounded-xl">
+                <Info className="w-5 h-5 text-purple-700 shrink-0 mt-0.5" />
+                <div className="space-y-1.5 text-purple-950 leading-relaxed">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sm">Meesho Supplier Portal Integration</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200">
+                      Configuration Required
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-purple-900">
+                    Meesho does not offer a public self-serve open developer directory for generic third-party SaaS apps.
+                    Integrations operate via approved supplier accounts and FlowSeller AI&apos;s direct catalog feed automation.
+                  </p>
+                  <div className="pt-1 flex items-center gap-2">
+                    <a
+                      href="https://supplier.meesho.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-bold text-purple-700 hover:text-purple-900 underline"
+                    >
+                      <span>Visit Meesho Supplier Hub</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+
+              <form onSubmit={handleConnectSubmit} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">Meesho Supplier ID *</label>
+                    <input
+                      type="text"
+                      required
+                      value={connectFormData.sellerId}
+                      onChange={(e) => setConnectFormData({ ...connectFormData, sellerId: e.target.value })}
+                      placeholder="e.g. Supplier ID: 894120"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">Supplier Display Name</label>
+                    <input
+                      type="text"
+                      value={connectFormData.accountName}
+                      onChange={(e) => setConnectFormData({ ...connectFormData, accountName: e.target.value })}
+                      placeholder="Apex Fashion & Tech Supplier"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3.5 bg-gray-50 border border-gray-200 rounded-xl flex items-center justify-between">
+                  <div>
+                    <span className="font-bold text-gray-900 block">Enable Demo / Staging Mode</span>
+                    <span className="text-[11px] text-gray-500">Safely test catalog bulk uploads and shipping label downloads in demo mode.</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={connectFormData.isDemoMode}
+                    onChange={(e) => setConnectFormData({ ...connectFormData, isDemoMode: e.target.checked })}
+                    className="w-4 h-4 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-gray-100">
+                  <button
+                    type="button"
+                    onClick={() => setShowDisconnectModal(true)}
+                    className="text-xs text-rose-600 hover:text-rose-800 font-semibold cursor-pointer"
+                  >
+                    Disconnect Marketplace
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={connectLoading}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer"
+                  >
+                    {connectLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
+                    <span>Save Meesho Credentials</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       )}
 

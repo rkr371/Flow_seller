@@ -17,6 +17,7 @@ import { PackagingView } from './components/PackagingView';
 import { AiAssistantView } from './components/AiAssistantView';
 import { AlertsView } from './components/AlertsView';
 import { SettingsView } from './components/SettingsView';
+import { AutomationCenterView } from './components/AutomationCenterView';
 import { ComingSoonView } from './components/ComingSoonView';
 import { BottomNavBar } from './components/BottomNavBar';
 import { getCurrentUser, logoutUser } from './services/api';
@@ -221,6 +222,8 @@ export default function App() {
             }}
           />
         );
+      case 'Automations':
+        return <AutomationCenterView />;
       case 'Analytics':
         return (
           <AnalyticsView

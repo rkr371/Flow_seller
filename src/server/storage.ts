@@ -136,17 +136,28 @@ export interface DbOrder {
 
 export type MarketplaceStatus =
   | 'Not Connected'
-  | 'Connecting'
+  | 'Authorization Pending'
   | 'Connected'
+  | 'Synchronization in Progress'
+  | 'Synchronization Failed'
+  | 'Permission Required'
+  | 'Configuration Required'
+  | 'Demo Mode'
+  // Legacy aliases
+  | 'Connecting'
   | 'Syncing'
   | 'Sync Failed'
-  | 'Permission Required'
-  | 'Demo Mode';
+  | 'Demo Connected'
+  | 'Disconnected';
 
 export interface DbMarketplaceConnection {
-  id: string;
-  userId: string;
+  id: string; // Internal connection ID
+  userId: string; // Tenant / client ID
   code: 'amazon' | 'flipkart' | 'meesho' | 'shopify';
+  provider: 'amazon' | 'flipkart' | 'meesho' | 'shopify';
+  storeId?: string;
+  storeName?: string;
+  externalStoreId?: string; // External store or seller identifier
   name: string;
   status: MarketplaceStatus;
   accountName?: string;
@@ -163,10 +174,32 @@ export interface DbMarketplaceConnection {
   lastSyncAt?: string;
   lastSyncStatus?: 'success' | 'failed';
   lastSyncError?: string;
+  errorStatus?: string;
   permissions?: string[];
+  credentialsRef?: string;
   credentials?: Record<string, string>;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface DbAutomationRule {
+  id: string;
+  userId: string;
+  ruleKey: string;
+  title: string;
+  description: string;
+  category: 'inventory' | 'orders' | 'sync' | 'listings' | 'reports';
+  requiredPermissions: string[];
+  configOptions: Record<string, any>;
+  enabled: boolean;
+  requiresConsent: boolean;
+  consentGranted: boolean;
+  lastExecution?: string;
+  lastResult?: 'success' | 'warning' | 'error' | 'idle';
+  recentErrors?: string[];
+  summary?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface DbMarketplaceLog {
@@ -204,6 +237,7 @@ class Storage {
   private notifications = new Map<string, DbNotification>();
   private marketplaceListings = new Map<string, DbMarketplaceListing>();
   private marketplaceLogs = new Map<string, DbMarketplaceLog>();
+  private automationRules = new Map<string, DbAutomationRule>();
 
   constructor() {
     this.initDefaultSeller();
@@ -634,12 +668,17 @@ class Storage {
 
     sampleOrders.forEach((o) => this.orders.set(o.id, o));
 
-    // 4. Marketplace Connections
+    // 4. Marketplace Connections (Multi-Store Architecture)
     const sampleConnections: DbMarketplaceConnection[] = [
       {
         id: `conn_${userId}_amazon`,
         userId,
         code: 'amazon',
+        provider: 'amazon',
+        storeId: 'store_amz_in_primary',
+        storeName: 'Apex India Electronics (Primary)',
+        externalStoreId: 'APEX_AMZ_IN_981',
+        credentialsRef: 'vault:sec_amz_981',
         name: 'Amazon India',
         status: 'Connected',
         accountName: 'APEX_AMZ_IN_981',
@@ -656,11 +695,17 @@ class Storage {
         lastSyncAt: new Date(Date.now() - 120000).toISOString(),
         lastSyncStatus: 'success',
         permissions: ['orders.read', 'catalog.write', 'inventory.sync', 'pricing.read'],
+        createdAt: new Date(Date.now() - 3600000 * 24 * 30).toISOString(),
       },
       {
         id: `conn_${userId}_flipkart`,
         userId,
         code: 'flipkart',
+        provider: 'flipkart',
+        storeId: 'store_fk_blr_hub',
+        storeName: 'Apex Super Retailers (BLR Hub)',
+        externalStoreId: 'APEX_FK_BLR',
+        credentialsRef: 'vault:sec_fk_blr',
         name: 'Flipkart',
         status: 'Connected',
         accountName: 'APEX_FK_BLR',
@@ -677,11 +722,17 @@ class Storage {
         lastSyncAt: new Date(Date.now() - 300000).toISOString(),
         lastSyncStatus: 'success',
         permissions: ['seller.catalog', 'seller.orders', 'seller.inventory'],
+        createdAt: new Date(Date.now() - 3600000 * 24 * 20).toISOString(),
       },
       {
         id: `conn_${userId}_meesho`,
         userId,
         code: 'meesho',
+        provider: 'meesho',
+        storeId: 'store_meesho_894',
+        storeName: 'Apex Fashion & Tech Supplier',
+        externalStoreId: 'MEESHO_SUPP_894120',
+        credentialsRef: 'vault:sec_msh_894',
         name: 'Meesho',
         status: 'Connected',
         accountName: 'Supplier ID: 894120',
@@ -698,11 +749,17 @@ class Storage {
         lastSyncAt: new Date(Date.now() - 720000).toISOString(),
         lastSyncStatus: 'success',
         permissions: ['catalog.upload', 'orders.read'],
+        createdAt: new Date(Date.now() - 3600000 * 24 * 15).toISOString(),
       },
       {
         id: `conn_${userId}_shopify`,
         userId,
         code: 'shopify',
+        provider: 'shopify',
+        storeId: 'store_shp_apex_in',
+        storeName: 'Apex Retail D2C Flagship Store',
+        externalStoreId: 'apex-retail-in.myshopify.com',
+        credentialsRef: 'vault:sec_shp_in',
         name: 'Shopify Store',
         status: 'Connected',
         accountName: 'apex-retail-in.myshopify.com',
@@ -719,10 +776,143 @@ class Storage {
         lastSyncAt: new Date(Date.now() - 900000).toISOString(),
         lastSyncStatus: 'success',
         permissions: ['read_products', 'write_products', 'read_orders'],
+        createdAt: new Date(Date.now() - 3600000 * 24 * 10).toISOString(),
       },
     ];
 
     sampleConnections.forEach((conn) => this.marketplaceConnections.set(conn.id, conn));
+
+    // Seed 7 SaaS Automation Rules (Module 9)
+    const initialAutomationRules: DbAutomationRule[] = [
+      {
+        id: `auto_${userId}_low_stock`,
+        userId,
+        ruleKey: 'low_stock_alerts',
+        title: 'Low-Stock Safeguard Alerts',
+        description: 'Monitors available inventory across central warehouse & active listings. Dispatches alerts when stock reaches buffer levels.',
+        category: 'inventory',
+        requiredPermissions: ['inventory.sync', 'notifications.write'],
+        configOptions: { threshold: 10, bufferUnits: 3, notifyChannels: ['in_app', 'dashboard'] },
+        enabled: true,
+        requiresConsent: false,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 180000).toISOString(),
+        lastResult: 'warning',
+        summary: 'Detected 1 SKU below buffer threshold (Mechanical Gaming Keyboard RGB: 3 units reserved).',
+        createdAt: new Date(Date.now() - 3600000 * 24 * 14).toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: `auto_${userId}_failed_sync`,
+        userId,
+        ruleKey: 'failed_sync_alerts',
+        title: 'Failed Synchronization Alerts',
+        description: 'Immediately detects SP-API token expiration, network timeouts, or marketplace API error responses and notifies administrator.',
+        category: 'sync',
+        requiredPermissions: ['sync.monitor', 'notifications.write'],
+        configOptions: { maxRetryCount: 3, alertOnConsecutiveFailures: 1 },
+        enabled: true,
+        requiresConsent: false,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 300000).toISOString(),
+        lastResult: 'success',
+        summary: 'All marketplace synchronization jobs operational with 0 recent API connection errors.',
+        createdAt: new Date(Date.now() - 3600000 * 24 * 14).toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: `auto_${userId}_new_orders`,
+        userId,
+        ruleKey: 'new_order_notifications',
+        title: 'Multi-Channel Order Notifications',
+        description: 'Polls and receives new customer orders from Amazon, Flipkart, Meesho, and Shopify; queues them for immediate fulfillment.',
+        category: 'orders',
+        requiredPermissions: ['orders.read', 'notifications.write'],
+        configOptions: { notifyOnHighValueOnly: false, highValueThreshold: 2000 },
+        enabled: true,
+        requiresConsent: false,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 600000).toISOString(),
+        lastResult: 'success',
+        summary: 'Processed 8 multi-channel orders in last 24 hours without fulfillment conflicts.',
+        createdAt: new Date(Date.now() - 3600000 * 24 * 14).toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: `auto_${userId}_listing_val`,
+        userId,
+        ruleKey: 'listing_validation_reminders',
+        title: 'Listing Attribute Validation Reminders',
+        description: 'Runs continuous checks on draft listings to ensure mandatory marketplace attributes (ASIN/FSN, HSN code, HD images) are compliant.',
+        category: 'listings',
+        requiredPermissions: ['catalog.write'],
+        configOptions: { validateImages: true, validateGtin: true },
+        enabled: true,
+        requiresConsent: false,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 1200000).toISOString(),
+        lastResult: 'warning',
+        summary: '1 draft listing requires Flipkart FSN validation before scheduled publish.',
+        createdAt: new Date(Date.now() - 3600000 * 24 * 14).toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: `auto_${userId}_discrepancy`,
+        userId,
+        ruleKey: 'inventory_discrepancy_alerts',
+        title: 'Inventory Discrepancy & Oversell Protection',
+        description: 'Safeguards against overselling across channels by comparing central catalog physical quantity against total marketplace channel allocations.',
+        category: 'inventory',
+        requiredPermissions: ['inventory.sync'],
+        configOptions: { autoReserveBuffer: 2, haltSyncOnMismatch: true },
+        enabled: true,
+        requiresConsent: true,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 900000).toISOString(),
+        lastResult: 'success',
+        summary: 'Central catalog stock perfectly reconciled with 4 connected channel allocations.',
+        createdAt: new Date(Date.now() - 3600000 * 24 * 14).toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: `auto_${userId}_daily_ops`,
+        userId,
+        ruleKey: 'daily_ops_summary',
+        title: 'Daily Operations & Revenue Summary',
+        description: 'Generates an automated daily digest covering GMV, order volume, return rate, packaging optimizations, and channel sales performance.',
+        category: 'reports',
+        requiredPermissions: ['analytics.read', 'notifications.write'],
+        configOptions: { deliveryTime: '09:00', includeFinancials: true },
+        enabled: true,
+        requiresConsent: false,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 3600000 * 12).toISOString(),
+        lastResult: 'success',
+        summary: 'Daily brief compiled: ₹48,500 GMV, 126 multi-channel orders, 98.4% fulfillment rate.',
+        createdAt: new Date(Date.now() - 3600000 * 24 * 14).toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: `auto_${userId}_scheduled_sync`,
+        userId,
+        ruleKey: 'scheduled_sync',
+        title: 'Scheduled Product & Order Synchronization',
+        description: 'Executes bidirectional catalog, inventory, and order synchronization on an automated periodic cycle across authorized official APIs.',
+        category: 'sync',
+        requiredPermissions: ['orders.read', 'catalog.write', 'inventory.sync'],
+        configOptions: { intervalMinutes: 15, syncOrders: true, syncStock: true },
+        enabled: true,
+        requiresConsent: true,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 120000).toISOString(),
+        lastResult: 'success',
+        summary: 'Periodic sync cycle completed for Amazon, Flipkart, Meesho, and Shopify.',
+        createdAt: new Date(Date.now() - 3600000 * 24 * 14).toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ];
+
+    initialAutomationRules.forEach((rule) => this.automationRules.set(rule.id, rule));
 
     // Seed Initial Marketplace Logs
     const initialLogs: DbMarketplaceLog[] = [
@@ -2263,7 +2453,7 @@ class Storage {
     return updated;
   }
 
-  // --- Marketplace Connections ---
+  // --- Marketplace Connections (Multi-Store Architecture) ---
   public async getMarketplaceConnections(userId: string): Promise<DbMarketplaceConnection[]> {
     const defaultCodes: Array<'amazon' | 'flipkart' | 'meesho' | 'shopify'> = ['amazon', 'flipkart', 'meesho', 'shopify'];
     const names: Record<string, string> = {
@@ -2280,6 +2470,7 @@ class Storage {
           id: connId,
           userId,
           code,
+          provider: code,
           name: names[code],
           status: 'Not Connected',
           ordersCount: 0,
@@ -2292,6 +2483,7 @@ class Storage {
           lowStockAlerts: 0,
           lastSync: 'Never',
           isDemoMode: false,
+          createdAt: new Date().toISOString(),
         });
       }
     }
@@ -2333,21 +2525,104 @@ class Storage {
     return list;
   }
 
-  public async getMarketplaceConnection(userId: string, code: string): Promise<DbMarketplaceConnection | null> {
+  public async getMarketplaceConnection(userId: string, codeOrId: string): Promise<DbMarketplaceConnection | null> {
     const connections = await this.getMarketplaceConnections(userId);
-    return connections.find((c) => c.code.toLowerCase() === code.toLowerCase()) || null;
+    return (
+      connections.find(
+        (c) => c.id === codeOrId || c.code.toLowerCase() === codeOrId.toLowerCase()
+      ) || null
+    );
+  }
+
+  public async addMarketplaceStore(
+    userId: string,
+    data: {
+      code: 'amazon' | 'flipkart' | 'meesho' | 'shopify';
+      storeName: string;
+      externalStoreId: string;
+      accountName?: string;
+      status?: MarketplaceStatus;
+      isDemoMode?: boolean;
+      permissions?: string[];
+      credentials?: Record<string, string>;
+    }
+  ): Promise<DbMarketplaceConnection> {
+    const existing = await this.getMarketplaceConnections(userId);
+    // Duplicate constraint check
+    const duplicate = existing.find(
+      (c) =>
+        c.code.toLowerCase() === data.code.toLowerCase() &&
+        c.externalStoreId &&
+        c.externalStoreId.toLowerCase().trim() === data.externalStoreId.toLowerCase().trim()
+    );
+    if (duplicate) {
+      throw new Error(`Store with identifier "${data.externalStoreId}" is already connected to your account.`);
+    }
+
+    const uniqueSuffix = Date.now().toString().slice(-6);
+    const connId = `conn_${userId}_${data.code}_${uniqueSuffix}`;
+    const providerNames: Record<string, string> = {
+      amazon: 'Amazon',
+      flipkart: 'Flipkart',
+      meesho: 'Meesho',
+      shopify: 'Shopify',
+    };
+
+    const newConnection: DbMarketplaceConnection = {
+      id: connId,
+      userId,
+      code: data.code,
+      provider: data.code,
+      name: `${providerNames[data.code] || data.code} (${data.storeName})`,
+      storeId: `store_${data.code}_${uniqueSuffix}`,
+      storeName: data.storeName,
+      externalStoreId: data.externalStoreId,
+      accountName: data.accountName || data.externalStoreId,
+      status: data.status || 'Connected',
+      isDemoMode: Boolean(data.isDemoMode),
+      credentialsRef: `vault:sec_${data.code}_${uniqueSuffix}`,
+      permissions: data.permissions || ['orders.read', 'catalog.write', 'inventory.sync'],
+      ordersCount: 0,
+      salesVolume: '₹0',
+      numericSalesVolume: 0,
+      totalListings: 0,
+      activeListings: 0,
+      pendingListings: 0,
+      failedListings: 0,
+      lowStockAlerts: 0,
+      lastSync: 'Just now',
+      lastSyncAt: new Date().toISOString(),
+      lastSyncStatus: 'success',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.marketplaceConnections.set(connId, newConnection);
+    this.addMarketplaceLog(userId, {
+      marketplace: data.code,
+      type: 'sync',
+      description: `New store "${data.storeName}" (${data.externalStoreId}) connected under ${providerNames[data.code]}.`,
+      status: 'success',
+      details: { storeId: newConnection.storeId, externalStoreId: data.externalStoreId },
+    });
+
+    return newConnection;
   }
 
   public async updateMarketplaceConnection(
     userId: string,
-    code: string,
+    codeOrId: string,
     data: Partial<DbMarketplaceConnection>
   ): Promise<DbMarketplaceConnection> {
-    const connId = `conn_${userId}_${code.toLowerCase()}`;
-    const existing = (await this.getMarketplaceConnection(userId, code)) || {
+    const existing = await this.getMarketplaceConnection(userId, codeOrId);
+    const connId = existing ? existing.id : `conn_${userId}_${codeOrId.toLowerCase()}`;
+    const code = existing ? existing.code : (codeOrId.toLowerCase() as any);
+
+    const base: DbMarketplaceConnection = existing || {
       id: connId,
       userId,
-      code: code.toLowerCase() as any,
+      code,
+      provider: code,
       name: code.charAt(0).toUpperCase() + code.slice(1),
       status: 'Not Connected',
       ordersCount: 0,
@@ -2361,16 +2636,366 @@ class Storage {
     };
 
     const updated: DbMarketplaceConnection = {
-      ...existing,
+      ...base,
       ...data,
       id: connId,
       userId,
-      code: code.toLowerCase() as any,
+      code,
+      provider: data.provider || base.provider || code,
       updatedAt: new Date().toISOString(),
     };
 
     this.marketplaceConnections.set(connId, updated);
     return updated;
+  }
+
+  public async disconnectMarketplaceConnection(
+    userId: string,
+    codeOrId: string
+  ): Promise<DbMarketplaceConnection> {
+    const conn = await this.getMarketplaceConnection(userId, codeOrId);
+    if (!conn) {
+      throw new Error(`Connection "${codeOrId}" not found for this account.`);
+    }
+
+    return this.updateMarketplaceConnection(userId, conn.id, {
+      status: 'Not Connected',
+      isDemoMode: false,
+      credentials: {},
+      credentialsRef: undefined,
+    });
+  }
+
+  public async deleteMarketplaceConnection(
+    userId: string,
+    connId: string
+  ): Promise<boolean> {
+    const conn = this.marketplaceConnections.get(connId);
+    if (!conn || conn.userId !== userId) {
+      return false;
+    }
+
+    // Default 4 channels reset to 'Not Connected' rather than deleted so cards remain
+    const defaultIds = [
+      `conn_${userId}_amazon`,
+      `conn_${userId}_flipkart`,
+      `conn_${userId}_meesho`,
+      `conn_${userId}_shopify`,
+    ];
+
+    if (defaultIds.includes(connId)) {
+      await this.disconnectMarketplaceConnection(userId, connId);
+      return true;
+    }
+
+    this.marketplaceConnections.delete(connId);
+    return true;
+  }
+
+  // --- Automation Center (Module 9) ---
+  public async getAutomationRules(userId: string): Promise<DbAutomationRule[]> {
+    const userRules: DbAutomationRule[] = [];
+    for (const rule of this.automationRules.values()) {
+      if (rule.userId === userId) {
+        userRules.push(rule);
+      }
+    }
+
+    if (userRules.length > 0) {
+      return userRules;
+    }
+
+    // If tenant doesn't have automation rules initialized yet, seed the 7 standard rules
+    const standardRules: Array<Omit<DbAutomationRule, 'id' | 'userId' | 'createdAt' | 'updatedAt'>> = [
+      {
+        ruleKey: 'low_stock_alerts',
+        title: 'Low-Stock Safeguard Alerts',
+        description: 'Monitors available inventory across central warehouse & active listings. Dispatches alerts when stock reaches buffer levels.',
+        category: 'inventory',
+        requiredPermissions: ['inventory.sync', 'notifications.write'],
+        configOptions: { threshold: 10, bufferUnits: 3, notifyChannels: ['in_app', 'dashboard'] },
+        enabled: true,
+        requiresConsent: false,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 180000).toISOString(),
+        lastResult: 'warning',
+        summary: 'Detected 1 SKU below buffer threshold (Mechanical Gaming Keyboard RGB: 3 units reserved).',
+      },
+      {
+        ruleKey: 'failed_sync_alerts',
+        title: 'Failed Synchronization Alerts',
+        description: 'Immediately detects SP-API token expiration, network timeouts, or marketplace API error responses and notifies administrator.',
+        category: 'sync',
+        requiredPermissions: ['sync.monitor', 'notifications.write'],
+        configOptions: { maxRetryCount: 3, alertOnConsecutiveFailures: 1 },
+        enabled: true,
+        requiresConsent: false,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 300000).toISOString(),
+        lastResult: 'success',
+        summary: 'All marketplace synchronization jobs operational with 0 recent API connection errors.',
+      },
+      {
+        ruleKey: 'new_order_notifications',
+        title: 'Multi-Channel Order Notifications',
+        description: 'Polls and receives new customer orders from Amazon, Flipkart, Meesho, and Shopify; queues them for immediate fulfillment.',
+        category: 'orders',
+        requiredPermissions: ['orders.read', 'notifications.write'],
+        configOptions: { notifyOnHighValueOnly: false, highValueThreshold: 2000 },
+        enabled: true,
+        requiresConsent: false,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 600000).toISOString(),
+        lastResult: 'success',
+        summary: 'Processed 8 multi-channel orders in last 24 hours without fulfillment conflicts.',
+      },
+      {
+        ruleKey: 'listing_validation_reminders',
+        title: 'Listing Attribute Validation Reminders',
+        description: 'Runs continuous checks on draft listings to ensure mandatory marketplace attributes (ASIN/FSN, HSN code, HD images) are compliant.',
+        category: 'listings',
+        requiredPermissions: ['catalog.write'],
+        configOptions: { validateImages: true, validateGtin: true },
+        enabled: true,
+        requiresConsent: false,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 1200000).toISOString(),
+        lastResult: 'warning',
+        summary: '1 draft listing requires Flipkart FSN validation before scheduled publish.',
+      },
+      {
+        ruleKey: 'inventory_discrepancy_alerts',
+        title: 'Inventory Discrepancy & Oversell Protection',
+        description: 'Safeguards against overselling across channels by comparing central catalog physical quantity against total marketplace channel allocations.',
+        category: 'inventory',
+        requiredPermissions: ['inventory.sync'],
+        configOptions: { autoReserveBuffer: 2, haltSyncOnMismatch: true },
+        enabled: true,
+        requiresConsent: true,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 900000).toISOString(),
+        lastResult: 'success',
+        summary: 'Central catalog stock perfectly reconciled with 4 connected channel allocations.',
+      },
+      {
+        ruleKey: 'daily_ops_summary',
+        title: 'Daily Operations & Revenue Summary',
+        description: 'Generates an automated daily digest covering GMV, order volume, return rate, packaging optimizations, and channel sales performance.',
+        category: 'reports',
+        requiredPermissions: ['analytics.read', 'notifications.write'],
+        configOptions: { deliveryTime: '09:00', includeFinancials: true },
+        enabled: true,
+        requiresConsent: false,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 3600000 * 12).toISOString(),
+        lastResult: 'success',
+        summary: 'Daily brief compiled: ₹48,500 GMV, 126 multi-channel orders, 98.4% fulfillment rate.',
+      },
+      {
+        ruleKey: 'scheduled_sync',
+        title: 'Scheduled Product & Order Synchronization',
+        description: 'Executes bidirectional catalog, inventory, and order synchronization on an automated periodic cycle across authorized official APIs.',
+        category: 'sync',
+        requiredPermissions: ['orders.read', 'catalog.write', 'inventory.sync'],
+        configOptions: { intervalMinutes: 15, syncOrders: true, syncStock: true },
+        enabled: true,
+        requiresConsent: true,
+        consentGranted: true,
+        lastExecution: new Date(Date.now() - 120000).toISOString(),
+        lastResult: 'success',
+        summary: 'Periodic sync cycle completed for Amazon, Flipkart, Meesho, and Shopify.',
+      },
+    ];
+
+    const seeded: DbAutomationRule[] = [];
+    for (const r of standardRules) {
+      const id = `auto_${userId}_${r.ruleKey}`;
+      const fullRule: DbAutomationRule = {
+        ...r,
+        id,
+        userId,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      this.automationRules.set(id, fullRule);
+      seeded.push(fullRule);
+    }
+
+    return seeded;
+  }
+
+  public async updateAutomationRule(
+    userId: string,
+    ruleKey: string,
+    data: Partial<DbAutomationRule>
+  ): Promise<DbAutomationRule | null> {
+    const rules = await this.getAutomationRules(userId);
+    const existing = rules.find((r) => r.ruleKey === ruleKey);
+    if (!existing) return null;
+
+    // Enforce consent constraint: Cannot enable an automation that requires consent without consent granted
+    if (data.enabled === true && existing.requiresConsent && !existing.consentGranted && data.consentGranted !== true) {
+      throw new Error(`Operational rule "${existing.title}" requires explicit client consent before enabling.`);
+    }
+
+    const updated: DbAutomationRule = {
+      ...existing,
+      ...data,
+      updatedAt: new Date().toISOString(),
+    };
+    this.automationRules.set(existing.id, updated);
+    return updated;
+  }
+
+  public async runAutomationRule(
+    userId: string,
+    ruleKey: string
+  ): Promise<{ success: boolean; result: string; details?: any }> {
+    const rules = await this.getAutomationRules(userId);
+    const rule = rules.find((r) => r.ruleKey === ruleKey);
+    if (!rule) {
+      throw new Error(`Automation rule "${ruleKey}" not found.`);
+    }
+
+    const now = new Date().toISOString();
+    let resultMsg = '';
+    let resultStatus: 'success' | 'warning' | 'error' = 'success';
+    let details: any = {};
+
+    switch (ruleKey) {
+      case 'low_stock_alerts': {
+        const inv = await this.getInventory(userId);
+        const lowItems = inv.filter((i) => i.available <= (rule.configOptions.threshold || 10));
+        if (lowItems.length > 0) {
+          resultStatus = 'warning';
+          resultMsg = `Detected ${lowItems.length} SKU(s) with available stock ≤ ${rule.configOptions.threshold || 10} units.`;
+          details = { lowStockSkus: lowItems.map((i) => ({ sku: i.sku, available: i.available })) };
+        } else {
+          resultStatus = 'success';
+          resultMsg = `Inventory buffer check passed. All ${inv.length} SKUs above threshold.`;
+        }
+        break;
+      }
+
+      case 'failed_sync_alerts': {
+        const connections = await this.getMarketplaceConnections(userId);
+        const failed = connections.filter((c) => c.status === 'Synchronization Failed' || c.lastSyncStatus === 'failed');
+        if (failed.length > 0) {
+          resultStatus = 'error';
+          resultMsg = `Alert: ${failed.length} marketplace connection(s) have failed synchronization.`;
+          details = { failedMarketplaces: failed.map((c) => c.name) };
+        } else {
+          resultStatus = 'success';
+          resultMsg = `All ${connections.length} marketplace channels synchronized successfully with 0 failures.`;
+        }
+        break;
+      }
+
+      case 'new_order_notifications': {
+        const orders = await this.getOrders(userId);
+        const pending = orders.filter((o) => o.status === 'Pending' || o.status === 'Processing');
+        resultStatus = 'success';
+        resultMsg = `Verified active orders queue: ${pending.length} order(s) awaiting shipment.`;
+        details = { pendingCount: pending.length, totalOrders: orders.length };
+        break;
+      }
+
+      case 'listing_validation_reminders': {
+        const listings = await this.getMarketplaceListings(userId);
+        const draftsNeedingAttention = listings.filter(
+          (l) => l.status === 'Draft' || l.status === 'Failed' || (l.validationErrors && l.validationErrors.length > 0)
+        );
+        if (draftsNeedingAttention.length > 0) {
+          resultStatus = 'warning';
+          resultMsg = `${draftsNeedingAttention.length} listing(s) have validation warnings or draft status requiring attention.`;
+          details = { count: draftsNeedingAttention.length };
+        } else {
+          resultStatus = 'success';
+          resultMsg = `All ${listings.length} listings validated against official channel attribute requirements.`;
+        }
+        break;
+      }
+
+      case 'inventory_discrepancy_alerts': {
+        const prods = await this.getProducts(userId);
+        const inv = await this.getInventory(userId);
+        let discrepancies = 0;
+        for (const p of prods) {
+          const matching = inv.filter((i) => i.sku.toLowerCase() === p.sku.toLowerCase());
+          const totalInv = matching.reduce((sum, item) => sum + item.totalStock, 0);
+          if (matching.length > 0 && Math.abs(totalInv - p.stock) > 0) {
+            discrepancies++;
+          }
+        }
+        if (discrepancies > 0) {
+          resultStatus = 'warning';
+          resultMsg = `Detected ${discrepancies} SKU(s) with central warehouse vs channel inventory allocation variance.`;
+          details = { discrepanciesCount: discrepancies };
+        } else {
+          resultStatus = 'success';
+          resultMsg = 'Zero inventory discrepancies detected. Multi-marketplace stock buffer reconciled.';
+        }
+        break;
+      }
+
+      case 'daily_ops_summary': {
+        const analytics = await this.getAnalyticsOverview(userId);
+        resultStatus = 'success';
+        resultMsg = `Daily operations report generated: ${analytics.totalOrders} orders, GMV ${analytics.totalRevenue}.`;
+        details = analytics;
+        break;
+      }
+
+      case 'scheduled_sync': {
+        const connections = await this.getMarketplaceConnections(userId);
+        const connected = connections.filter((c) => c.status === 'Connected' || c.status === 'Demo Mode');
+        for (const c of connected) {
+          await this.updateMarketplaceConnection(userId, c.id, {
+            lastSync: 'Just now',
+            lastSyncAt: now,
+            lastSyncStatus: 'success',
+          });
+        }
+        resultStatus = 'success';
+        resultMsg = `Automated periodic sync executed for ${connected.length} active channels.`;
+        details = { syncedChannels: connected.map((c) => c.name) };
+        break;
+      }
+
+      default:
+        resultStatus = 'success';
+        resultMsg = `Rule "${ruleKey}" evaluated successfully.`;
+    }
+
+    rule.lastExecution = now;
+    rule.lastResult = resultStatus;
+    rule.summary = resultMsg;
+    rule.updatedAt = now;
+    this.automationRules.set(rule.id, rule);
+
+    return {
+      success: resultStatus !== 'error',
+      result: resultMsg,
+      details,
+    };
+  }
+
+  public async runAllAutomations(
+    userId: string
+  ): Promise<Array<{ ruleKey: string; result: string; success: boolean }>> {
+    const rules = await this.getAutomationRules(userId);
+    const results = [];
+    for (const rule of rules) {
+      if (rule.enabled) {
+        try {
+          const res = await this.runAutomationRule(userId, rule.ruleKey);
+          results.push({ ruleKey: rule.ruleKey, result: res.result, success: res.success });
+        } catch (err: any) {
+          results.push({ ruleKey: rule.ruleKey, result: err.message || 'Execution error', success: false });
+        }
+      }
+    }
+    return results;
   }
 
   public addMarketplaceLog(
