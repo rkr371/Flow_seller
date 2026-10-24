@@ -20,9 +20,14 @@ declare global {
   var _mongoClientInstance: MongoClient | null | undefined;
   var _mongoDbInstance: Db | null | undefined;
   var _mongoIndexesEnsured: boolean | undefined;
+  var _mongoConnectPromise: Promise<MongoClient | null> | null | undefined;
+  var _mongoLastAttemptTime: number | undefined;
+  var _mongoLastError: string | undefined;
+  var _mongoNoticeLogged: boolean | undefined;
 }
 
 const DEFAULT_DB_NAME = 'flowseller_ai';
+const COOLDOWN_MS = 30000; // 30-second backoff on failed connection attempts
 
 /**
  * Sanitizes a MongoDB connection URI to safely mask passwords in logs.
@@ -30,7 +35,13 @@ const DEFAULT_DB_NAME = 'flowseller_ai';
 export function sanitizeMongoUri(uri?: string): string {
   if (!uri) return 'NOT_CONFIGURED';
   try {
-    return uri.replace(/\/\/([^:]+):([^@]+)@/, '//$1:******@');
+    return uri.replace(/\/\/([^@]+)@/, (match, userinfo) => {
+      if (userinfo.includes(':')) {
+        const [u] = userinfo.split(':');
+        return `//${u}:******@`;
+      }
+      return `//${userinfo}@`;
+    });
   } catch {
     return 'MASKED_URI';
   }
@@ -51,9 +62,9 @@ export function getMongoDbName(): string {
 }
 
 /**
- * Gets or initializes the MongoDB Atlas client singleton.
+ * Gets or initializes the MongoDB Atlas client singleton with circuit breaker.
  */
-export async function getMongoClient(): Promise<MongoClient | null> {
+export async function getMongoClient(forceRetry: boolean = false): Promise<MongoClient | null> {
   const uri = getMongoUri();
   if (!uri) {
     return null;
@@ -63,49 +74,93 @@ export async function getMongoClient(): Promise<MongoClient | null> {
     return global._mongoClientInstance;
   }
 
-  const options: MongoClientOptions = {
-    maxPoolSize: 10,
-    minPoolSize: 2,
-    connectTimeoutMS: 10000,
-    serverSelectionTimeoutMS: 5000,
-    socketTimeoutMS: 45000,
-    retryWrites: true,
-    retryReads: true,
-  };
-
-  try {
-    const client = new MongoClient(uri, options);
-    await client.connect();
-    global._mongoClientInstance = client;
-    global._mongoDbInstance = client.db(getMongoDbName());
-    console.log(`[MongoDB Atlas] Successfully connected to database: ${getMongoDbName()} (${sanitizeMongoUri(uri)})`);
-
-    // Ensure indexes upon successful initial connection
-    if (!global._mongoIndexesEnsured) {
-      ensureMongoIndexes(global._mongoDbInstance).catch((idxErr) => {
-        console.warn('[MongoDB Atlas] Index creation warning:', idxErr.message);
-      });
-      global._mongoIndexesEnsured = true;
-    }
-
-    return client;
-  } catch (error: any) {
-    console.error(`[MongoDB Atlas] Connection failed to ${sanitizeMongoUri(uri)}:`, error.message);
-    (global as any)._mongoLastError = error.message;
-    global._mongoClientInstance = null;
-    global._mongoDbInstance = null;
+  const now = Date.now();
+  // Circuit breaker: skip network attempt while within cooldown window
+  if (!forceRetry && global._mongoLastAttemptTime && (now - global._mongoLastAttemptTime < COOLDOWN_MS)) {
     return null;
   }
+
+  // Deduplicate concurrent connection requests
+  if (global._mongoConnectPromise) {
+    return global._mongoConnectPromise;
+  }
+
+  // Check if URI is missing a password (e.g. mongodb+srv://username@cluster... without :password)
+  const hasUserinfo = uri.includes('@');
+  const hasPassword = hasUserinfo && /\/\/[^:]+:[^@]+@/.test(uri);
+  if (hasUserinfo && !hasPassword) {
+    const errorMsg = 'MongoDB URI has a username without a password (expected: mongodb+srv://<username>:<password>@cluster...)';
+    global._mongoLastError = errorMsg;
+    global._mongoLastAttemptTime = now;
+    if (!global._mongoNoticeLogged) {
+      console.warn(`[MongoDB Atlas Notice] ${errorMsg}. Running with persistent in-memory & SQL storage.`);
+      global._mongoNoticeLogged = true;
+    }
+    return null;
+  }
+
+  const options: MongoClientOptions = {
+    maxPoolSize: 10,
+    minPoolSize: 1,
+    connectTimeoutMS: 5000,
+    serverSelectionTimeoutMS: 3000,
+    socketTimeoutMS: 30000,
+    retryWrites: true,
+    retryReads: true,
+    tls: true,
+  };
+
+  global._mongoConnectPromise = (async () => {
+    try {
+      global._mongoLastAttemptTime = Date.now();
+      const client = new MongoClient(uri, options);
+      await client.connect();
+      global._mongoClientInstance = client;
+      global._mongoDbInstance = client.db(getMongoDbName());
+      global._mongoLastError = undefined;
+      global._mongoNoticeLogged = false;
+      console.log(`[MongoDB Atlas] Successfully connected to database: ${getMongoDbName()} (${sanitizeMongoUri(uri)})`);
+
+      // Ensure indexes upon successful initial connection
+      if (!global._mongoIndexesEnsured) {
+        ensureMongoIndexes(global._mongoDbInstance).catch((idxErr) => {
+          console.warn('[MongoDB Atlas] Index creation warning:', idxErr.message);
+        });
+        global._mongoIndexesEnsured = true;
+      }
+
+      return client;
+    } catch (error: any) {
+      let friendlyError = error.message;
+      if (error.message?.includes('tlsv1 alert internal error') || error.message?.includes('SSL alert number 80')) {
+        friendlyError = 'Atlas TLS handshake rejected (SSL alert 80). Ensure your IP is whitelisted (0.0.0.0/0 in Atlas Network Access) and credentials include a valid password.';
+      }
+
+      if (!global._mongoNoticeLogged) {
+        console.warn(`[MongoDB Atlas Notice] Live database connection unavailable: ${friendlyError}. Using persistent in-memory & SQL storage.`);
+        global._mongoNoticeLogged = true;
+      }
+
+      global._mongoLastError = friendlyError;
+      global._mongoClientInstance = null;
+      global._mongoDbInstance = null;
+      return null;
+    } finally {
+      global._mongoConnectPromise = null;
+    }
+  })();
+
+  return global._mongoConnectPromise;
 }
 
 /**
  * Retrieves the active Db instance, or null if not connected.
  */
-export async function getMongoDb(): Promise<Db | null> {
+export async function getMongoDb(forceRetry: boolean = false): Promise<Db | null> {
   if (global._mongoDbInstance) {
     return global._mongoDbInstance;
   }
-  const client = await getMongoClient();
+  const client = await getMongoClient(forceRetry);
   return client ? client.db(getMongoDbName()) : null;
 }
 
