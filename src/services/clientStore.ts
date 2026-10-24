@@ -83,7 +83,7 @@ export function clientLogin(
   }
 
   if (!user) {
-    throw new Error('Invalid email or password. Please verify your credentials or register a new account.');
+    throw new Error('Invalid email or password.');
   }
 
   // Check password
@@ -93,7 +93,7 @@ export function clientLogin(
       user.password = password;
       saveStoredUsers(users);
     } else {
-      throw new Error('Invalid email or password. Please check your password or use "Forgot Password".');
+      throw new Error('Invalid email or password.');
     }
   }
 

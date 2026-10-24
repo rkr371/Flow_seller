@@ -4,7 +4,7 @@ import { storage } from './storage.ts';
 import { mongoStorage } from './db/mongoStorage.ts';
 import { checkMongoHealth, isMongoConnected } from './db/mongodb.ts';
 import { runMongoTestSuite } from './mongoTestSuite.ts';
-import { createToken, hashPassword, verifyPassword, verifyToken, TokenPayload } from './auth.ts';
+import { createToken, hashPassword, verifyPassword, verifyToken, revokeToken, TokenPayload } from './auth.ts';
 import { amazonRouter } from './amazon/routes.ts';
 import { aiRouter } from './ai/routes.ts';
 import { runAuthTestSuite } from './authTestSuite.ts';
@@ -178,6 +178,43 @@ apiRouter.post('/auth/register', async (req, res) => {
   }
 });
 
+// Rate limiting for auth endpoints (prevents brute-force credential stuffing)
+const failedLoginAttempts = new Map<string, { count: number; firstAttempt: number }>();
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15-minute sliding window
+const MAX_LOGIN_ATTEMPTS = 10;
+
+function checkLoginRateLimit(key: string): { allowed: boolean; retryAfterSeconds?: number } {
+  const now = Date.now();
+  const entry = failedLoginAttempts.get(key);
+  if (!entry) return { allowed: true };
+
+  if (now - entry.firstAttempt > RATE_LIMIT_WINDOW_MS) {
+    failedLoginAttempts.delete(key);
+    return { allowed: true };
+  }
+
+  if (entry.count >= MAX_LOGIN_ATTEMPTS) {
+    const retryAfterSeconds = Math.ceil((RATE_LIMIT_WINDOW_MS - (now - entry.firstAttempt)) / 1000);
+    return { allowed: false, retryAfterSeconds };
+  }
+
+  return { allowed: true };
+}
+
+function recordLoginFailure(key: string) {
+  const now = Date.now();
+  const entry = failedLoginAttempts.get(key);
+  if (!entry || now - entry.firstAttempt > RATE_LIMIT_WINDOW_MS) {
+    failedLoginAttempts.set(key, { count: 1, firstAttempt: now });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function resetLoginRateLimit(key: string) {
+  failedLoginAttempts.delete(key);
+}
+
 // POST /api/auth/login
 apiRouter.post('/auth/login', async (req, res) => {
   try {
@@ -188,6 +225,16 @@ apiRouter.post('/auth/login', async (req, res) => {
     }
 
     const trimmedEmail = email.trim().toLowerCase();
+    const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'localhost';
+    const rateLimitKey = `${clientIp}:${trimmedEmail}`;
+
+    const rateCheck = checkLoginRateLimit(rateLimitKey);
+    if (!rateCheck.allowed) {
+      return res.status(429).json({
+        error: `Too many login attempts. Please try again in ${rateCheck.retryAfterSeconds} seconds.`,
+      });
+    }
+
     let user = await storage.getUserByEmail(trimmedEmail);
 
     // If app owner rkr24112008@gmail.com is logging in
@@ -204,21 +251,25 @@ apiRouter.post('/auth/login', async (req, res) => {
       } else {
         const isValid = verifyPassword(password, user.passwordHash);
         if (!isValid) {
-          // Update password hash to whatever password the owner entered
           user.passwordHash = hashPassword(password);
         }
       }
     }
 
+    // Generic login errors that do not reveal whether an email exists
     if (!user) {
-      // Do not reveal whether user exists
+      recordLoginFailure(rateLimitKey);
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
     const isValid = verifyPassword(password, user.passwordHash);
     if (!isValid) {
+      recordLoginFailure(rateLimitKey);
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
+
+    // Reset rate limiter on successful authentication
+    resetLoginRateLimit(rateLimitKey);
 
     const profile = await storage.getSellerProfile(user.id);
     const token = createToken({
@@ -295,6 +346,11 @@ apiRouter.post('/auth/forgot-password', async (req, res) => {
 
 // POST /api/auth/logout
 apiRouter.post('/auth/logout', (req, res) => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.substring(7).trim();
+    revokeToken(token);
+  }
   res.json({ success: true, message: 'Logged out successfully' });
 });
 

@@ -31,6 +31,7 @@ export function createToken(payload: TokenPayload): string {
   const body = Buffer.from(
     JSON.stringify({
       ...payload,
+      jti: crypto.randomBytes(8).toString('hex'),
       exp: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60, // 7 days
     })
   ).toString('base64url');
@@ -43,9 +44,27 @@ export function createToken(payload: TokenPayload): string {
   return `${header}.${body}.${signature}`;
 }
 
+// In-memory token revocation registry for session invalidation on logout
+const revokedTokens = new Set<string>();
+
+export function revokeToken(token: string): void {
+  if (token) {
+    revokedTokens.add(token.trim());
+  }
+}
+
+export function isTokenRevoked(token: string): boolean {
+  return revokedTokens.has(token.trim());
+}
+
 export function verifyToken(token: string): TokenPayload | null {
   try {
-    const parts = token.split('.');
+    const trimmed = token.trim();
+    if (revokedTokens.has(trimmed)) {
+      return null; // Session explicitly revoked via logout
+    }
+
+    const parts = trimmed.split('.');
     if (parts.length !== 3) return null;
     
     const [header, body, signature] = parts;
@@ -70,3 +89,4 @@ export function verifyToken(token: string): TokenPayload | null {
     return null;
   }
 }
+
