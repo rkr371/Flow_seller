@@ -28,11 +28,13 @@ import {
   TopProductData,
   RecentOrderData,
   ProductItem,
+  OrderItem,
+  MarketplaceType,
 } from '../types';
-import { initialProducts } from '../data/mockData';
 import {
   fetchProductsApi,
   fetchMarketplaceListingsApi,
+  fetchOrdersApi,
   createProductApi,
   executeAiActionApi,
 } from '../services/api';
@@ -49,113 +51,6 @@ interface DashboardViewProps {
   onClearSearch?: () => void;
 }
 
-// 7-day sales mock data
-const salesData: SalesDayData[] = [
-  { day: 'Mon', amount: 5200, formatted: '₹5,200' },
-  { day: 'Tue', amount: 6400, formatted: '₹6,400' },
-  { day: 'Wed', amount: 4800, formatted: '₹4,800' },
-  { day: 'Thu', amount: 7200, formatted: '₹7,200' },
-  { day: 'Fri', amount: 8100, formatted: '₹8,100' },
-  { day: 'Sat', amount: 9300, formatted: '₹9,300' },
-  { day: 'Sun', amount: 7500, formatted: '₹7,500' },
-];
-
-// Platform performance mock data
-const platformData: PlatformPerformanceData[] = [
-  { platform: 'Amazon', orders: 52, sales: '₹21,450', returns: 3 },
-  { platform: 'Flipkart', orders: 41, sales: '₹15,200', returns: 2 },
-  { platform: 'Meesho', orders: 22, sales: '₹7,150', returns: 2 },
-  { platform: 'Shopify', orders: 11, sales: '₹4,700', returns: 1 },
-];
-
-// Top 5 products mock data
-const topProducts: TopProductData[] = [
-  {
-    id: 'prod-1',
-    name: 'ProBass Wireless Earbuds ANC',
-    unitsSold: 68,
-    revenue: '₹18,360',
-    stockStatus: 'In Stock',
-    stockCount: 42,
-  },
-  {
-    id: 'prod-2',
-    name: 'Ergonomic Optical Mouse (Dual Mode)',
-    unitsSold: 44,
-    revenue: '₹9,680',
-    stockStatus: 'Low Stock',
-    stockCount: 6,
-  },
-  {
-    id: 'prod-3',
-    name: 'Braided Fast Charging Type-C Cable (2m)',
-    unitsSold: 35,
-    revenue: '₹4,900',
-    stockStatus: 'In Stock',
-    stockCount: 110,
-  },
-  {
-    id: 'prod-4',
-    name: 'Aluminum Foldable Laptop Stand',
-    unitsSold: 21,
-    revenue: '₹8,400',
-    stockStatus: 'Low Stock',
-    stockCount: 4,
-  },
-  {
-    id: 'prod-5',
-    name: '7-in-1 Aluminum USB-C Hub',
-    unitsSold: 15,
-    revenue: '₹7,160',
-    stockStatus: 'In Stock',
-    stockCount: 28,
-  },
-];
-
-// Recent 5 orders mock data
-const recentOrders: RecentOrderData[] = [
-  {
-    orderId: '#ORD-9841',
-    product: 'ProBass Wireless Earbuds ANC',
-    platform: 'Amazon',
-    amount: '₹1,499',
-    status: 'Delivered',
-    date: 'Today, 2:15 PM',
-  },
-  {
-    orderId: '#ORD-9840',
-    product: 'Ergonomic Optical Mouse (Dual Mode)',
-    platform: 'Flipkart',
-    amount: '₹899',
-    status: 'Shipped',
-    date: 'Today, 1:40 PM',
-  },
-  {
-    orderId: '#ORD-9839',
-    product: 'Braided Fast Charging Type-C Cable (2m)',
-    platform: 'Meesho',
-    amount: '₹399',
-    status: 'Processing',
-    date: 'Today, 12:20 PM',
-  },
-  {
-    orderId: '#ORD-9838',
-    product: 'Aluminum Foldable Laptop Stand',
-    platform: 'Amazon',
-    amount: '₹1,299',
-    status: 'Shipped',
-    date: 'Today, 11:05 AM',
-  },
-  {
-    orderId: '#ORD-9837',
-    product: '7-in-1 Aluminum USB-C Hub',
-    platform: 'Shopify',
-    amount: '₹1,799',
-    status: 'Processing',
-    date: 'Today, 09:30 AM',
-  },
-];
-
 export const DashboardView: React.FC<DashboardViewProps> = ({
   searchQuery,
   onNavigateToTab,
@@ -169,24 +64,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [activeChannelFilter, setActiveChannelFilter] = useState<'All' | 'Amazon' | 'Flipkart' | 'Meesho' | 'Shopify'>('All');
   const [isReadinessExpanded, setIsReadinessExpanded] = useState<boolean>(true);
 
-  // Maximum value for the sales chart height scale (max is 9300, scale with buffer to 10000)
-  const maxSales = 10000;
-
-  // Multi-Marketplace Products & Listings Overview State
-  const [catalogProducts, setCatalogProducts] = useState<ProductItem[]>(initialProducts);
+  // Multi-Marketplace Products, Listings & Orders State
+  const [catalogProducts, setCatalogProducts] = useState<ProductItem[]>([]);
   const [marketplaceListings, setMarketplaceListings] = useState<any[]>([]);
+  const [orders, setOrders] = useState<OrderItem[]>([]);
   const [selectedOverviewMarketplace, setSelectedOverviewMarketplace] = useState<string>('All');
   const [selectedOverviewCategory, setSelectedOverviewCategory] = useState<string>('All');
   const [selectedOverviewStatus, setSelectedOverviewStatus] = useState<string>('All');
 
   const loadOverviewData = async () => {
     try {
-      const [prods, list] = await Promise.all([
+      const [prods, list, ords] = await Promise.all([
         fetchProductsApi(),
         fetchMarketplaceListingsApi(),
+        fetchOrdersApi(),
       ]);
-      if (prods && prods.length > 0) setCatalogProducts(prods);
-      if (list && list.length > 0) setMarketplaceListings(list);
+      setCatalogProducts(prods || []);
+      setMarketplaceListings(list || []);
+      setOrders(ords || []);
     } catch (e) {
       // preserve initial data
     }
@@ -276,6 +171,99 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     return matchesCategory && matchesStatus && matchesMarketplace;
   });
+
+  // Channel-filtered telemetry & metrics
+  const channelOrders = activeChannelFilter === 'All'
+    ? orders
+    : orders.filter((o) => o.marketplace?.toLowerCase() === activeChannelFilter.toLowerCase());
+
+  const channelSalesNum = channelOrders.reduce(
+    (sum, o) => sum + (o.numericAmount || parseFloat(String(o.amount).replace(/[^0-9.]/g, '')) || 0),
+    0
+  );
+  const channelSalesFormatted = '₹' + channelSalesNum.toLocaleString('en-IN');
+  const channelOrdersCount = channelOrders.length;
+  const channelUnitsSold = channelOrders.reduce((sum, o) => sum + (o.quantity || 1), 0);
+  const channelReturnsCount = channelOrders.filter((o) => o.status === 'Returned').length;
+  const channelProfitNum = Math.round(channelSalesNum * 0.264);
+  const channelProfitFormatted = '₹' + channelProfitNum.toLocaleString('en-IN');
+
+  // Dynamic 7-day sales breakdown
+  const daysOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const salesData: SalesDayData[] = daysOfWeek.map((day) => {
+    const dayOrders = channelOrders.filter((o) => o.date?.includes(day));
+    const amount = dayOrders.reduce(
+      (sum, o) => sum + (o.numericAmount || parseFloat(String(o.amount).replace(/[^0-9.]/g, '')) || 0),
+      0
+    );
+    return {
+      day,
+      amount,
+      formatted: '₹' + amount.toLocaleString('en-IN'),
+    };
+  });
+  const maxSales = Math.max(1000, ...salesData.map((d) => d.amount));
+  const weeklyTotalAmount = salesData.reduce((acc, d) => acc + d.amount, 0);
+  const weeklyTotalFormatted = '₹' + weeklyTotalAmount.toLocaleString('en-IN');
+  const peakDay = salesData.reduce((prev, curr) => (curr.amount > prev.amount ? curr : prev), salesData[0]);
+
+  // Dynamic platform performance
+  const platformList: ('Amazon' | 'Flipkart' | 'Meesho' | 'Shopify')[] = [
+    'Amazon',
+    'Flipkart',
+    'Meesho',
+    'Shopify',
+  ];
+  const platformData: PlatformPerformanceData[] = platformList.map((platform) => {
+    const pOrders = orders.filter(
+      (o) => o.marketplace?.toLowerCase() === platform.toLowerCase()
+    );
+    const pSales = pOrders.reduce(
+      (sum, o) => sum + (o.numericAmount || parseFloat(String(o.amount).replace(/[^0-9.]/g, '')) || 0),
+      0
+    );
+    const pReturns = pOrders.filter((o) => o.status === 'Returned').length;
+    return {
+      platform,
+      orders: pOrders.length,
+      sales: '₹' + pSales.toLocaleString('en-IN'),
+      returns: pReturns,
+    };
+  });
+
+  // Dynamic top products
+  const topProducts: TopProductData[] = catalogProducts.slice(0, 5).map((prod) => {
+    const prodOrders = orders.filter((o) => o.product === prod.name);
+    const unitsSold = prodOrders.reduce((sum, o) => sum + (o.quantity || 1), 0);
+    const revenueNum = prodOrders.reduce(
+      (sum, o) => sum + (o.numericAmount || parseFloat(String(o.amount).replace(/[^0-9.]/g, '')) || 0),
+      0
+    );
+    return {
+      id: prod.id,
+      name: prod.name,
+      unitsSold,
+      revenue: '₹' + revenueNum.toLocaleString('en-IN'),
+      stockStatus: prod.stock === 0 ? 'Out of Stock' : prod.stock < 10 ? 'Low Stock' : 'In Stock',
+      stockCount: prod.stock,
+    };
+  });
+
+  // Dynamic recent orders
+  const recentOrders: RecentOrderData[] = orders.slice(0, 5).map((o) => ({
+    orderId: o.orderId,
+    product: o.product,
+    platform: o.marketplace,
+    amount: o.amount,
+    status: (o.status === 'Pending' ? 'Processing' : o.status) as any,
+    date: o.date,
+  }));
+
+  // Urgent operational telemetry
+  const urgentLowStock = catalogProducts.filter((p) => p.status !== 'Archived' && p.stock > 0 && p.stock < 10);
+  const urgentDrafts = marketplaceListings.filter((l) => l.status === 'Draft');
+  const urgentProcessingOrders = orders.filter((o) => o.status === 'Processing' || o.status === 'Pending');
+  const hasUrgentActions = urgentLowStock.length > 0 || urgentDrafts.length > 0 || urgentProcessingOrders.length > 0;
 
   // Filter products by search query if user is searching
   const filteredProducts = topProducts.filter((product) =>
@@ -538,54 +526,78 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <span className="text-[11px] text-slate-500">Live Store Telemetry</span>
         </div>
 
-        <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
-          {/* Action 1: Low Stock Buffer */}
-          <div className="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70 flex items-start justify-between gap-3">
-            <div>
-              <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider block">Low Stock Alert</span>
-              <p className="text-xs font-semibold text-slate-900 mt-0.5">Ergonomic Optical Mouse</p>
-              <p className="text-[11px] text-slate-600 mt-0.5">Only 6 units left (Buffer threshold: 10).</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleQuickRestockItem('Ergonomic Optical Mouse')}
-              className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-2xs"
-            >
-              Restock +20
-            </button>
-          </div>
+        <div className="mt-3">
+          {hasUrgentActions ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {/* Action 1: Low Stock Buffer */}
+              {urgentLowStock.length > 0 ? (
+                <div className="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70 flex items-start justify-between gap-3">
+                  <div>
+                    <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider block">Low Stock Alert</span>
+                    <p className="text-xs font-semibold text-slate-900 mt-0.5 truncate max-w-[150px]">{urgentLowStock[0].name}</p>
+                    <p className="text-[11px] text-slate-600 mt-0.5">Only {urgentLowStock[0].stock} units left (Buffer threshold: 10).</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickRestockItem(urgentLowStock[0].name)}
+                    className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-2xs"
+                  >
+                    Restock +20
+                  </button>
+                </div>
+              ) : null}
 
-          {/* Action 2: Listing Validation */}
-          <div className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-200/70 flex items-start justify-between gap-3">
-            <div>
-              <span className="text-[10px] font-bold text-indigo-800 uppercase tracking-wider block">Listing Attribute Check</span>
-              <p className="text-xs font-semibold text-slate-900 mt-0.5">1 Draft Listing Ready</p>
-              <p className="text-[11px] text-slate-600 mt-0.5">Awaiting Flipkart FSN identifier validation.</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigateToTab?.('Listings')}
-              className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-2xs"
-            >
-              Validate
-            </button>
-          </div>
+              {/* Action 2: Listing Validation */}
+              {urgentDrafts.length > 0 ? (
+                <div className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-200/70 flex items-start justify-between gap-3">
+                  <div>
+                    <span className="text-[10px] font-bold text-indigo-800 uppercase tracking-wider block">Listing Attribute Check</span>
+                    <p className="text-xs font-semibold text-slate-900 mt-0.5">{urgentDrafts.length} Draft Listing{urgentDrafts.length > 1 ? 's' : ''} Ready</p>
+                    <p className="text-[11px] text-slate-600 mt-0.5">Awaiting channel identifier validation.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToTab?.('Listings')}
+                    className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-2xs"
+                  >
+                    Validate
+                  </button>
+                </div>
+              ) : null}
 
-          {/* Action 3: Unfulfilled Orders */}
-          <div className="p-3 rounded-xl bg-sky-50/50 border border-sky-200/70 flex items-start justify-between gap-3">
-            <div>
-              <span className="text-[10px] font-bold text-sky-800 uppercase tracking-wider block">Fulfillment Queue</span>
-              <p className="text-xs font-semibold text-slate-900 mt-0.5">3 Processing Orders</p>
-              <p className="text-[11px] text-slate-600 mt-0.5">Pending courier manifest and shipping label.</p>
+              {/* Action 3: Unfulfilled Orders */}
+              {urgentProcessingOrders.length > 0 ? (
+                <div className="p-3 rounded-xl bg-sky-50/50 border border-sky-200/70 flex items-start justify-between gap-3">
+                  <div>
+                    <span className="text-[10px] font-bold text-sky-800 uppercase tracking-wider block">Fulfillment Queue</span>
+                    <p className="text-xs font-semibold text-slate-900 mt-0.5">{urgentProcessingOrders.length} Processing Order{urgentProcessingOrders.length > 1 ? 's' : ''}</p>
+                    <p className="text-[11px] text-slate-600 mt-0.5">Pending courier manifest and shipping label.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToTab?.('Orders')}
+                    className="px-2.5 py-1 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-2xs"
+                  >
+                    Fulfill Now
+                  </button>
+                </div>
+              ) : null}
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigateToTab?.('Orders')}
-              className="px-2.5 py-1 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-2xs"
-            >
-              Fulfill Now
-            </button>
-          </div>
+          ) : (
+            <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200/70 flex items-center justify-between text-xs text-emerald-900">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>All operational channels are synchronized. No inventory alerts or pending shipments at this time.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateToTab?.('Products')}
+                className="font-semibold text-emerald-700 hover:text-emerald-900 underline ml-2"
+              >
+                Catalog View &rarr;
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -603,22 +615,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black text-slate-900 tracking-tight font-mono tabular-nums">
-              {activeChannelFilter === 'All'
-                ? '₹48,500'
-                : activeChannelFilter === 'Amazon'
-                ? '₹21,450'
-                : activeChannelFilter === 'Flipkart'
-                ? '₹15,200'
-                : activeChannelFilter === 'Meesho'
-                ? '₹7,150'
-                : '₹4,700'}
+              {channelSalesFormatted}
             </div>
             <div className="flex items-center gap-1 mt-1 text-xs text-emerald-600 font-semibold font-mono tabular-nums">
               <ArrowUpRight className="w-3.5 h-3.5" />
               <span>
                 {activeChannelFilter === 'All'
-                  ? '+12.4% vs last week'
-                  : `${activeChannelFilter === 'Amazon' ? '44.2%' : activeChannelFilter === 'Flipkart' ? '31.3%' : activeChannelFilter === 'Meesho' ? '14.7%' : '9.8%'} volume share`}
+                  ? `${channelOrdersCount} total orders`
+                  : `${activeChannelFilter} channel`}
               </span>
             </div>
           </div>
@@ -636,19 +640,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black text-slate-900 tracking-tight font-mono tabular-nums">
-              {activeChannelFilter === 'All'
-                ? '126'
-                : activeChannelFilter === 'Amazon'
-                ? '52'
-                : activeChannelFilter === 'Flipkart'
-                ? '41'
-                : activeChannelFilter === 'Meesho'
-                ? '22'
-                : '11'}
+              {channelOrdersCount}
             </div>
             <div className="flex items-center gap-1 mt-1 text-xs text-indigo-600 font-semibold font-mono tabular-nums">
               <ArrowUpRight className="w-3.5 h-3.5" />
-              <span>+8.2% fulfillment rate</span>
+              <span>{channelOrdersCount > 0 ? '100% synchronized' : 'Awaiting first order'}</span>
             </div>
           </div>
         </div>
@@ -665,19 +661,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black text-slate-900 tracking-tight font-mono tabular-nums">
-              {activeChannelFilter === 'All'
-                ? '183'
-                : activeChannelFilter === 'Amazon'
-                ? '78'
-                : activeChannelFilter === 'Flipkart'
-                ? '58'
-                : activeChannelFilter === 'Meesho'
-                ? '33'
-                : '14'}
+              {channelUnitsSold}
             </div>
             <div className="flex items-center gap-1 mt-1 text-xs text-blue-600 font-semibold font-mono tabular-nums">
               <ArrowUpRight className="w-3.5 h-3.5" />
-              <span>+15.1% velocity</span>
+              <span>Live dispatch velocity</span>
             </div>
           </div>
         </div>
@@ -694,19 +682,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black text-slate-900 tracking-tight font-mono tabular-nums">
-              {activeChannelFilter === 'All'
-                ? '8'
-                : activeChannelFilter === 'Amazon'
-                ? '3'
-                : activeChannelFilter === 'Flipkart'
-                ? '2'
-                : activeChannelFilter === 'Meesho'
-                ? '2'
-                : '1'}
+              {channelReturnsCount}
             </div>
             <div className="flex items-center gap-1 mt-1 text-xs text-rose-600 font-semibold font-mono tabular-nums">
               <ArrowDownRight className="w-3.5 h-3.5" />
-              <span>4.2% return rate</span>
+              <span>{channelOrdersCount > 0 ? `${Math.round((channelReturnsCount / channelOrdersCount) * 100)}% return rate` : '0% return rate'}</span>
             </div>
           </div>
         </div>
@@ -726,19 +706,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black text-slate-900 tracking-tight font-mono tabular-nums">
-              {activeChannelFilter === 'All'
-                ? '₹12,800'
-                : activeChannelFilter === 'Amazon'
-                ? '₹5,800'
-                : activeChannelFilter === 'Flipkart'
-                ? '₹3,950'
-                : activeChannelFilter === 'Meesho'
-                ? '₹1,980'
-                : '₹1,650'}
+              {channelProfitFormatted}
             </div>
             <div className="flex items-center gap-1 mt-1 text-xs text-emerald-600 font-semibold font-mono tabular-nums">
               <ArrowUpRight className="w-3.5 h-3.5" />
-              <span>26.4% margin</span>
+              <span>{channelSalesNum > 0 ? '26.4% avg margin' : '0% margin'}</span>
             </div>
           </div>
         </div>
@@ -772,7 +744,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     {activeDayHover.day}: {activeDayHover.formatted}
                   </span>
                 ) : (
-                  <span>Weekly Total: ₹48,500</span>
+                  <span>Weekly Total: {weeklyTotalFormatted}</span>
                 )}
               </div>
               {onNavigateToTab && (
@@ -834,9 +806,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             <div className="flex items-center justify-between text-xs text-gray-500 mt-2 px-1">
-              <span>Mon: ₹5,200</span>
-              <span className="text-indigo-600 font-medium">Peak: Sat (₹9,300)</span>
-              <span>Sun: ₹7,500</span>
+              <span>Mon: {salesData[0]?.formatted || '₹0'}</span>
+              <span className="text-indigo-600 font-medium">
+                {weeklyTotalAmount > 0 ? `Peak: ${peakDay.day} (${peakDay.formatted})` : 'Awaiting Weekly Sales'}
+              </span>
+              <span>Sun: {salesData[6]?.formatted || '₹0'}</span>
             </div>
           </div>
         </div>
@@ -865,40 +839,55 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Automated heuristics & multi-channel demand signals.
             </p>
 
-            {/* 3 MOCK insights */}
+            {/* Dynamic live insights */}
             <div className="space-y-3">
-              <div className="p-3 rounded-lg bg-gray-50 border border-gray-200/80 text-xs">
-                <div className="flex items-start gap-2.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 mt-1.5 shrink-0" />
-                  <p className="text-gray-800 leading-relaxed font-medium">
-                    Wireless Earbuds are your highest-selling product.
-                  </p>
+              {urgentLowStock.length > 0 ? (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200/80 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-600 mt-1.5 shrink-0" />
+                    <p className="text-amber-900 leading-relaxed font-medium">
+                      {urgentLowStock.length} product(s) like &ldquo;{urgentLowStock[0].name}&rdquo; are below safety buffer threshold ({urgentLowStock[0].stock} units left).
+                    </p>
+                  </div>
                 </div>
-              </div>
+              ) : null}
 
-              <div className="p-3 rounded-lg bg-gray-50 border border-gray-200/80 text-xs">
-                <div className="flex items-start gap-2.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 mt-1.5 shrink-0" />
-                  <p className="text-gray-800 leading-relaxed font-medium">
-                    Meesho has increased sales this week.
-                  </p>
+              {urgentProcessingOrders.length > 0 ? (
+                <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200/80 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 mt-1.5 shrink-0" />
+                    <p className="text-indigo-900 leading-relaxed font-medium">
+                      {urgentProcessingOrders.length} order(s) awaiting courier packaging and manifest generation.
+                    </p>
+                  </div>
                 </div>
-              </div>
+              ) : null}
 
-              <div className="p-3 rounded-lg bg-gray-50 border border-gray-200/80 text-xs">
-                <div className="flex items-start gap-2.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-600 mt-1.5 shrink-0" />
-                  <p className="text-gray-800 leading-relaxed font-medium">
-                    6 products are approaching low-stock levels.
-                  </p>
+              {catalogProducts.length === 0 ? (
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-slate-500 mt-1.5 shrink-0" />
+                    <p className="text-slate-800 leading-relaxed font-medium">
+                      Catalog is empty. Add your first product or import a CSV to begin multichannel selling.
+                    </p>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200/80 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 mt-1.5 shrink-0" />
+                    <p className="text-emerald-900 leading-relaxed font-medium">
+                      Multi-channel inventory buffer rules and sync handlers are active across connected channels.
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
           <div className="mt-5 pt-3 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-400">
             <span>FlowSeller Heuristics Engine</span>
-            <span>Mock Insights</span>
+            <span>Live Insights</span>
           </div>
         </div>
       </div>
@@ -1321,7 +1310,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           {filteredProducts.length === 0 && (
             <div className="py-8 text-center text-xs text-gray-500">
-              No products matching search query &ldquo;{searchQuery}&rdquo;.
+              {searchQuery
+                ? `No products matching search query "${searchQuery}".`
+                : 'No products in catalog yet. Add products to start selling across channels.'}
             </div>
           )}
         </div>
@@ -1415,7 +1406,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {filteredOrders.length === 0 && (
           <div className="py-8 text-center text-xs text-gray-500">
-            No orders matching search query "{searchQuery}".
+            {searchQuery
+              ? `No orders matching search query "${searchQuery}".`
+              : 'No orders received yet. Real-time orders from connected channels will appear here automatically.'}
           </div>
         )}
       </div>

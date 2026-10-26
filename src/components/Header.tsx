@@ -15,8 +15,8 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { SellerProfile, NavItemKey } from '../types';
-import { initialProducts, initialOrders } from '../data/mockData';
+import { SellerProfile, NavItemKey, ProductItem, OrderItem } from '../types';
+import { fetchProductsApi, fetchOrdersApi } from '../services/api';
 import { UtrajLogo } from './UtrajLogo';
 import { soundFx } from '../services/soundEffects';
 
@@ -45,8 +45,25 @@ export const Header: React.FC<HeaderProps> = ({
   const [showNotifications, setShowNotifications] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
   const [isMuted, setIsMuted] = useState<boolean>(soundFx.getMuted());
+  const [headerProducts, setHeaderProducts] = useState<ProductItem[]>([]);
+  const [headerOrders, setHeaderOrders] = useState<OrderItem[]>([]);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    Promise.all([fetchProductsApi(), fetchOrdersApi()])
+      .then(([prods, ords]) => {
+        if (isMounted) {
+          setHeaderProducts(prods || []);
+          setHeaderOrders(ords || []);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Global keyboard shortcut for quick search focus (Cmd+K / Ctrl+K)
   useEffect(() => {
@@ -80,14 +97,14 @@ export const Header: React.FC<HeaderProps> = ({
   const trimmedQuery = searchQuery.trim().toLowerCase();
   const showSearchDropdown = isSearchFocused && trimmedQuery.length > 0;
 
-  const matchedProducts = initialProducts.filter(
+  const matchedProducts = headerProducts.filter(
     (p) =>
       p.name.toLowerCase().includes(trimmedQuery) ||
       p.sku.toLowerCase().includes(trimmedQuery) ||
       p.category.toLowerCase().includes(trimmedQuery)
   ).slice(0, 4);
 
-  const matchedOrders = initialOrders.filter(
+  const matchedOrders = headerOrders.filter(
     (o) =>
       o.orderId.toLowerCase().includes(trimmedQuery) ||
       o.product.toLowerCase().includes(trimmedQuery) ||
@@ -124,27 +141,38 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
+  const lowStockCount = headerProducts.filter((p) => p.status !== 'Archived' && p.stock > 0 && p.stock < 10).length;
+  const processingCount = headerOrders.filter((o) => o.status === 'Processing' || o.status === 'Pending').length;
+
   const notifications = [
-    {
-      id: 1,
-      title: 'Amazon Sync completed',
-      time: '10m ago',
-      unread: true,
-      type: 'success',
-    },
-    {
-      id: 2,
-      title: 'Flipkart low stock alert on 3 SKUs',
-      time: '1h ago',
-      unread: true,
-      type: 'warning',
-    },
+    ...(lowStockCount > 0
+      ? [
+          {
+            id: 1,
+            title: `Low stock alert on ${lowStockCount} SKU${lowStockCount > 1 ? 's' : ''}`,
+            time: 'Live',
+            unread: true,
+            type: 'warning' as const,
+          },
+        ]
+      : []),
+    ...(processingCount > 0
+      ? [
+          {
+            id: 2,
+            title: `${processingCount} order${processingCount > 1 ? 's' : ''} awaiting dispatch`,
+            time: 'Live',
+            unread: true,
+            type: 'info' as const,
+          },
+        ]
+      : []),
     {
       id: 3,
-      title: '14 new Meesho orders received',
-      time: '2h ago',
+      title: 'Channel synchronization operational',
+      time: 'Just now',
       unread: false,
-      type: 'info',
+      type: 'success' as const,
     },
   ];
 

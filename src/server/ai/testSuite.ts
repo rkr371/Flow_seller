@@ -172,7 +172,8 @@ export async function runAiTestSuite(): Promise<AiTestSuiteReport> {
   // ----------------------------------------------------
   const t3Start = Date.now();
   try {
-    const defaultSellerId = 'usr_seller_default_1';
+    const defaultSellerId = `ai_fixture_seller_t3_${Date.now()}`;
+    storage.seedDemoDataForUser(defaultSellerId);
     const products = await storage.getProducts(defaultSellerId);
     const inventory = await storage.getInventory(defaultSellerId);
     const orders = await storage.getOrders(defaultSellerId);
@@ -248,7 +249,8 @@ export async function runAiTestSuite(): Promise<AiTestSuiteReport> {
   // ----------------------------------------------------
   const t5Start = Date.now();
   try {
-    const defaultSellerId = 'usr_seller_default_1';
+    const defaultSellerId = `ai_fixture_seller_t5_${Date.now()}`;
+    storage.seedDemoDataForUser(defaultSellerId);
     const products = await storage.getProducts(defaultSellerId);
     const inventory = await storage.getInventory(defaultSellerId);
     const orders = await storage.getOrders(defaultSellerId);

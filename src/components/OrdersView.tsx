@@ -15,7 +15,6 @@ import {
   Tag
 } from 'lucide-react';
 import { OrderItem, OrderStatus, MarketplaceType } from '../types';
-import { initialOrders } from '../data/mockData';
 import { fetchOrdersApi } from '../services/api';
 
 interface OrdersViewProps {
@@ -27,7 +26,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   globalSearchQuery = '',
   onSearchChange,
 }) => {
-  const [orders, setOrders] = useState<OrderItem[]>(initialOrders);
+  const [orders, setOrders] = useState<OrderItem[]>([]);
   const [selectedMarketplace, setSelectedMarketplace] = useState<string>('All');
   const [selectedStatus, setSelectedStatus] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>(globalSearchQuery);
@@ -46,7 +45,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       setIsLoading(true);
       try {
         const data = await fetchOrdersApi();
-        if (isMounted && data && data.length > 0) {
+        if (isMounted && data) {
           setOrders(data);
         }
       } catch (err) {

@@ -1,5 +1,4 @@
 import { SellerProfile, OrderItem, InventoryItem, ProductItem } from '../types';
-import { initialOrders, initialInventory, initialProducts } from '../data/mockData';
 import { AmazonConnectionStatus } from './api';
 
 const USERS_STORAGE_KEY = 'flowseller_users_db_v2';
@@ -14,39 +13,17 @@ interface StoredUser {
   storeName: string;
 }
 
-// Default seeded accounts
-const DEFAULT_USERS: StoredUser[] = [
-  {
-    id: 'usr_seller_demo',
-    email: 'seller@flowseller.ai',
-    password: 'demo12345',
-    name: 'Alex Morgan',
-    storeName: 'Apex Retail India',
-  },
-  {
-    id: 'usr_owner_rkr',
-    email: 'rkr24112008@gmail.com',
-    password: 'demo12345',
-    name: 'RKR Seller',
-    storeName: 'FlowSeller Retailers India',
-  },
-];
+// Stored users in client persistence (empty by default; populated upon registration)
+const DEFAULT_USERS: StoredUser[] = [];
 
 function getStoredUsers(): StoredUser[] {
   try {
     const raw = localStorage.getItem(USERS_STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(DEFAULT_USERS));
-      return DEFAULT_USERS;
-    }
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(DEFAULT_USERS));
-      return DEFAULT_USERS;
-    }
-    return parsed;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return DEFAULT_USERS;
+    return [];
   }
 }
 
@@ -67,20 +44,7 @@ export function clientLogin(
   const normalizedEmail = email.trim().toLowerCase();
   const users = getStoredUsers();
 
-  let user = users.find((u) => u.email.toLowerCase() === normalizedEmail);
-
-  // If app owner is logging in with a new password for the first time, allow and save
-  if (!user && normalizedEmail === 'rkr24112008@gmail.com') {
-    user = {
-      id: 'usr_owner_rkr',
-      email: normalizedEmail,
-      password: password,
-      name: 'RKR Seller',
-      storeName: 'FlowSeller Retailers India',
-    };
-    users.push(user);
-    saveStoredUsers(users);
-  }
+  const user = users.find((u) => u.email.toLowerCase() === normalizedEmail);
 
   if (!user) {
     throw new Error('Invalid email or password.');
@@ -88,13 +52,7 @@ export function clientLogin(
 
   // Check password
   if (user.password !== password) {
-    // If it's the app owner, also allow updating password
-    if (normalizedEmail === 'rkr24112008@gmail.com') {
-      user.password = password;
-      saveStoredUsers(users);
-    } else {
-      throw new Error('Invalid email or password.');
-    }
+    throw new Error('Invalid email or password.');
   }
 
   const profile: SellerProfile = {
@@ -191,22 +149,6 @@ export function clientForgotPassword(
   let user = users.find((u) => u.email.toLowerCase() === normalizedEmail);
 
   if (!user) {
-    // If it is the app owner or demo user, create or update
-    if (normalizedEmail === 'rkr24112008@gmail.com' || normalizedEmail === 'seller@flowseller.ai') {
-      user = {
-        id: normalizedEmail === 'rkr24112008@gmail.com' ? 'usr_owner_rkr' : 'usr_seller_demo',
-        email: normalizedEmail,
-        password: newPassword,
-        name: normalizedEmail === 'rkr24112008@gmail.com' ? 'RKR Seller' : 'Alex Morgan',
-        storeName: normalizedEmail === 'rkr24112008@gmail.com' ? 'FlowSeller Retailers India' : 'Apex Retail India',
-      };
-      users.push(user);
-      saveStoredUsers(users);
-      return {
-        success: true,
-        message: 'Password has been successfully updated! You can now log in.',
-      };
-    }
     throw new Error('No account found with this email address.');
   }
 
@@ -255,15 +197,15 @@ export function clientGetAmazonStatus(): AmazonConnectionStatus {
   } catch {}
 
   const defaultStatus: AmazonConnectionStatus = {
-    status: 'Connected',
-    sellerId: 'APEX_AMZ_IN_981',
+    status: 'Disconnected',
+    sellerId: '',
     marketplaceId: 'A21TJRUUN4KGV',
     region: 'fe',
-    lastSyncTime: 'Today at 02:30 PM',
-    syncedOrdersCount: 52,
-    syncedInventoryCount: 12,
-    syncedProductsCount: 12,
-    isDemoMode: true,
+    lastSyncTime: 'Never',
+    syncedOrdersCount: 0,
+    syncedInventoryCount: 0,
+    syncedProductsCount: 0,
+    isDemoMode: false,
   };
 
   try {

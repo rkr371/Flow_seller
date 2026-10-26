@@ -48,7 +48,7 @@ export const MyMarketplacesSection: React.FC<MyMarketplacesSectionProps> = ({
     storeName: '',
     externalStoreId: '',
     accountName: '',
-    isDemoMode: true,
+    isDemoMode: false,
   });
   const [isAddingStore, setIsAddingStore] = useState<boolean>(false);
 
@@ -59,9 +59,7 @@ export const MyMarketplacesSection: React.FC<MyMarketplacesSectionProps> = ({
   const loadData = async () => {
     try {
       const data = await fetchMarketplacesApi();
-      if (data && data.length > 0) {
-        setMarketplaces(data);
-      }
+      setMarketplaces(data || []);
     } catch {
       // Retain fallback
     } finally {

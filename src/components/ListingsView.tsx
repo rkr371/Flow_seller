@@ -31,7 +31,6 @@ import {
   Truck
 } from 'lucide-react';
 import { ProductItem, MarketplaceType, ListingPublishStatus } from '../types';
-import { initialProducts } from '../data/mockData';
 import {
   fetchProductsApi,
   fetchMarketplaceListingsApi,
@@ -97,39 +96,8 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
         fetchProductsApi(),
         fetchMarketplaceListingsApi(),
       ]);
-      setProducts(prodsData || initialProducts);
-
-      if (listingsData && listingsData.length > 0) {
-        setListings(listingsData);
-      } else {
-        // Generate initial baseline listings from products if empty
-        const initialSeed: any[] = [];
-        (prodsData || initialProducts).slice(0, 5).forEach((p, idx) => {
-          const channels: MarketplaceType[] = ['Amazon', 'Flipkart', 'Meesho', 'Shopify'];
-          const target = channels[idx % channels.length];
-          initialSeed.push({
-            id: `list-${idx + 1}`,
-            productId: p.id,
-            marketplace: target,
-            title: p.title || p.name,
-            sku: p.sku,
-            price: p.price,
-            numericPrice: p.numericPrice || 999,
-            stock: p.stock,
-            category: p.category,
-            description: p.description || '',
-            images: p.images || (p.imageUrl ? [p.imageUrl] : []),
-            status: idx === 0 ? 'Published' : idx === 1 ? 'Ready' : idx === 2 ? 'Draft' : 'Published',
-            identifier: idx === 0 ? 'B08N5WRWNW' : idx === 3 ? 'FLPKRT-199' : undefined,
-            lastSyncAt: 'Today, 2:30 PM',
-            attributes: {
-              brand: p.brand || 'FlowSeller Basics',
-              mrp: '1499',
-            },
-          });
-        });
-        setListings(initialSeed);
-      }
+      setProducts(prodsData || []);
+      setListings(listingsData || []);
     } catch (err) {
       // offline fallback
     } finally {

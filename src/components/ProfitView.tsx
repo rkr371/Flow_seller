@@ -22,58 +22,71 @@ interface PresetItem {
   inputs: ProfitCalculationInputs;
 }
 
-const examplePresets: PresetItem[] = [
+const channelFeePresets: PresetItem[] = [
   {
-    name: 'ProBass ANC Earbuds',
-    marketplace: 'Amazon India',
+    name: 'Amazon India FBA',
+    marketplace: 'Amazon (15% Referral + FBA)',
     inputs: {
-      sellingPrice: 1499,
-      productCost: 650,
-      platformFee: 225,
+      sellingPrice: 1200,
+      productCost: 450,
+      platformFee: 180,
       shippingCost: 85,
       packagingCost: 25,
-      discount: 100,
+      discount: 0,
       otherCost: 15,
     },
   },
   {
-    name: 'Ergonomic Optical Mouse',
-    marketplace: 'Flipkart',
+    name: 'Flipkart Assured',
+    marketplace: 'Flipkart (12% Commission + EKart)',
     inputs: {
-      sellingPrice: 899,
-      productCost: 380,
-      platformFee: 115,
-      shippingCost: 65,
+      sellingPrice: 1000,
+      productCost: 400,
+      platformFee: 120,
+      shippingCost: 70,
       packagingCost: 20,
-      discount: 50,
+      discount: 0,
       otherCost: 10,
     },
   },
   {
-    name: 'Type-C Braided Cable',
-    marketplace: 'Meesho (0% Commission)',
+    name: 'Meesho (0% Comm)',
+    marketplace: 'Meesho (0% Marketplace Fee)',
     inputs: {
-      sellingPrice: 399,
-      productCost: 120,
+      sellingPrice: 499,
+      productCost: 180,
       platformFee: 0,
-      shippingCost: 45,
+      shippingCost: 55,
       packagingCost: 15,
-      discount: 20,
+      discount: 0,
       otherCost: 5,
+    },
+  },
+  {
+    name: 'Shopify Direct',
+    marketplace: 'Shopify (2% Gateway Fee)',
+    inputs: {
+      sellingPrice: 1500,
+      productCost: 550,
+      platformFee: 30,
+      shippingCost: 85,
+      packagingCost: 25,
+      discount: 0,
+      otherCost: 15,
     },
   },
 ];
 
 export const ProfitView: React.FC = () => {
-  // Default values initialized with the ProBass Earbuds example
+  // Standard multi-channel unit economics baseline
   const [inputs, setInputs] = useState<ProfitCalculationInputs>({
-    sellingPrice: 1499,
-    productCost: 650,
-    platformFee: 225,
-    shippingCost: 85,
-    packagingCost: 25,
-    discount: 100,
-    otherCost: 15,
+    sellingPrice: 1000,
+    productCost: 400,
+    platformFee: 120,
+    shippingCost: 70,
+    packagingCost: 20,
+    discount: 0,
+    otherCost: 10,
   });
 
   const handleInputChange = (field: keyof ProfitCalculationInputs, val: string) => {
@@ -157,17 +170,17 @@ export const ProfitView: React.FC = () => {
       <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs font-semibold text-gray-700">
           <Sparkles className="w-4 h-4 text-indigo-600" />
-          <span>Load Example Scenario:</span>
+          <span>Channel Fee Benchmarks:</span>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {examplePresets.map((preset) => (
+          {channelFeePresets.map((preset) => (
             <button
               key={preset.name}
               type="button"
               onClick={() => handlePresetSelect(preset)}
               className="text-xs px-2.5 py-1 rounded-md bg-gray-50 border border-gray-200 text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 font-medium transition-colors cursor-pointer"
             >
-              {preset.name} ({preset.marketplace.split(' ')[0]})
+              {preset.name}
             </button>
           ))}
         </div>

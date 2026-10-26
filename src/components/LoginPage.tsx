@@ -66,36 +66,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
     setSuccessMessage(null);
   };
 
-  // Helper to fill demo credentials for seamless testing
-  const handleFillDemoCredentials = () => {
-    setLoginEmail('seller@flowseller.ai');
-    setLoginPassword('demo12345');
-    setErrorMessage(null);
-    setSuccessMessage('Demo credentials filled! Click "Sign In to Dashboard" to continue.');
-  };
 
-  const handleDirectLogin = async (email: string, password = 'demo12345') => {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setLoginEmail(email);
-    setLoginPassword(password);
-    setLoading(true);
-
-    try {
-      const response = await loginUser(email, password);
-      if (response && response.sellerProfile) {
-        onLogin(response.sellerProfile);
-      } else {
-        throw new Error('Authentication succeeded but seller profile was not received.');
-      }
-    } catch (err: any) {
-      setErrorMessage(
-        err.message || 'Authentication could not be completed. Please try again.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -425,53 +396,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 <div className="flex-1">
                   <p className="font-semibold text-rose-900">Authentication Error</p>
-                  <p className="mt-0.5">{errorMessage}</p>
-                  {authMode === 'login' && (
-                    <button
-                      type="button"
-                      onClick={handleFillDemoCredentials}
-                      className="mt-2 inline-flex items-center gap-1 font-semibold text-indigo-600 hover:text-indigo-800 underline cursor-pointer text-xs"
-                    >
-                      <Zap className="w-3 h-3 text-amber-500" />
-                      Click here to load valid demo account credentials
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Quick Demo Credentials Action Box (Available on Sign In) */}
-            {authMode === 'login' && (
-              <div className="mb-5 p-3.5 bg-indigo-50/70 border border-indigo-100 rounded-xl space-y-2.5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-                  <div>
-                    <span className="font-semibold text-indigo-950 flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5 text-amber-600 fill-amber-500" />
-                      Instant Demo & Owner Accounts
-                    </span>
-                    <span className="text-indigo-700 text-[11px] block mt-0.5 font-mono">
-                      seller@flowseller.ai • rkr24112008@gmail.com
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() => handleDirectLogin('seller@flowseller.ai', 'demo12345')}
-                      className="px-2.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg transition-colors shadow-2xs cursor-pointer inline-flex items-center gap-1"
-                    >
-                      <LogIn className="w-3 h-3" />
-                      <span>1-Click Demo Login</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() => handleDirectLogin('rkr24112008@gmail.com', 'demo12345')}
-                      className="px-2.5 py-1.5 text-xs font-medium text-indigo-700 bg-white border border-indigo-200 hover:bg-indigo-50 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
-                    >
-                      <span>Owner Account</span>
-                    </button>
-                  </div>
                 </div>
               </div>
             )}
@@ -506,7 +430,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
                         value={loginEmail}
                         onChange={(e) => setLoginEmail(e.target.value)}
                         className="w-full pl-9 pr-3 py-2.5 sm:py-2 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:opacity-60 transition-colors"
-                        placeholder="seller@flowseller.ai"
+                        placeholder="name@company.com"
                       />
                     </div>
                   </div>
@@ -840,7 +764,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
                         value={forgotEmail}
                         onChange={(e) => setForgotEmail(e.target.value)}
                         className="w-full pl-9 pr-3 py-2.5 sm:py-2 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:opacity-60 transition-colors"
-                        placeholder="seller@flowseller.ai or rkr24112008@gmail.com"
+                        placeholder="name@company.com"
                       />
                     </div>
                   </div>

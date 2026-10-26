@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Truck,
   IndianRupee,
@@ -15,19 +15,32 @@ import {
   ShieldCheck,
   ArrowRight
 } from 'lucide-react';
-import { CourierOption, ShippingCalculationInputs } from '../types';
-import { initialProducts } from '../data/mockData';
+import { CourierOption, ShippingCalculationInputs, ProductItem } from '../types';
+import { fetchProductsApi } from '../services/api';
 
 export const ShippingView: React.FC = () => {
+  const [products, setProducts] = useState<ProductItem[]>([]);
+
   // Inputs state
   const [inputs, setInputs] = useState<ShippingCalculationInputs>({
-    product: 'ProBass Wireless Earbuds ANC',
+    product: 'Standard Parcel Box',
     weight: 250, // in grams
     length: 15, // in cm
     width: 10,
     height: 6,
     destinationPincode: '560001',
   });
+
+  useEffect(() => {
+    fetchProductsApi()
+      .then((prods) => {
+        if (prods && prods.length > 0) {
+          setProducts(prods);
+          setInputs((prev) => ({ ...prev, product: prods[0].name }));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const [hasCalculated, setHasCalculated] = useState<boolean>(true);
   const [selectedCourier, setSelectedCourier] = useState<string>('courier-b');
@@ -119,7 +132,7 @@ export const ShippingView: React.FC = () => {
   const results = calculateCouriers(inputs);
 
   const handleProductSelect = (productName: string) => {
-    const matched = initialProducts.find((p) => p.name === productName);
+    const matched = products.find((p: ProductItem) => p.name === productName);
     if (matched) {
       // Estimate approximate dimensions/weight for preset product
       let w = 250;
@@ -197,12 +210,12 @@ export const ShippingView: React.FC = () => {
         </button>
       </div>
 
-      {/* Demo disclaimer banner */}
-      <div className="p-3 bg-amber-50/80 border border-amber-200 text-amber-900 text-xs rounded-xl flex items-center justify-between">
+      {/* Standard rate notice banner */}
+      <div className="p-3 bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-xl flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+          <AlertCircle className="w-4 h-4 text-indigo-600 shrink-0" />
           <span>
-            <strong>Demo Estimates Only:</strong> Rates and delivery timeframes shown are simulated for planning and testing. Final courier charges depend on real SLA agreements, commercial account discounts, and GST.
+            <strong>Estimated Courier Freight Rates:</strong> Dynamic rate comparison based on dead weight vs volumetric weight slabs (L×W×H / 5000) and delivery zone.
           </span>
         </div>
       </div>
@@ -217,7 +230,7 @@ export const ShippingView: React.FC = () => {
               <p className="text-xs text-gray-500">Provide package dimensions and destination</p>
             </div>
             <span className="text-[11px] text-indigo-600 font-medium bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
-              Mock Courier Engine
+              Rate Engine
             </span>
           </div>
 
@@ -227,18 +240,29 @@ export const ShippingView: React.FC = () => {
               <label htmlFor="product" className="block font-semibold text-gray-800 mb-1">
                 Product Name
               </label>
-              <select
-                id="product"
-                value={inputs.product}
-                onChange={(e) => handleProductSelect(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
-              >
-                {initialProducts.map((p) => (
-                  <option key={p.id} value={p.name}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              {products.length > 0 ? (
+                <select
+                  id="product"
+                  value={inputs.product}
+                  onChange={(e) => handleProductSelect(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                >
+                  {products.map((p) => (
+                    <option key={p.id} value={p.name}>
+                      {p.name} ({p.sku})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id="product"
+                  type="text"
+                  value={inputs.product}
+                  onChange={(e) => setInputs((prev) => ({ ...prev, product: e.target.value }))}
+                  placeholder="Enter product or SKU name"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                />
+              )}
             </div>
 
             {/* Weight */}

@@ -13,7 +13,6 @@ import {
   Plus,
 } from 'lucide-react';
 import { InventoryItem, StockStatusType } from '../types';
-import { initialInventory } from '../data/mockData';
 import { fetchInventoryApi, updateInventoryStockApi } from '../services/api';
 
 interface InventoryViewProps {
@@ -28,26 +27,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [adjustingItem, setAdjustingItem] = useState<InventoryItem | null>(null);
   const [newStockValue, setNewStockValue] = useState<string>('');
   const [isUpdatingStock, setIsUpdatingStock] = useState<boolean>(false);
-  const [items, setItems] = useState<InventoryItem[]>(() => {
-    // Ensure the stock rule is strictly evaluated:
-    // If stock is 0 -> Out of Stock
-    // If stock is below 10 -> Low Stock
-    // Otherwise -> In Stock
-    return initialInventory.map((item) => {
-      let computedStatus: StockStatusType = 'In Stock';
-      if (item.available === 0) {
-        computedStatus = 'Out of Stock';
-      } else if (item.available < 10) {
-        computedStatus = 'Low Stock';
-      } else {
-        computedStatus = 'In Stock';
-      }
-      return {
-        ...item,
-        status: computedStatus,
-      };
-    });
-  });
+  const [items, setItems] = useState<InventoryItem[]>([]);
 
   const [selectedStatus, setSelectedStatus] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>(globalSearchQuery);
@@ -65,8 +45,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       setIsLoading(true);
       try {
         const data = await fetchInventoryApi();
-        if (isMounted && data && data.length > 0) {
-          setItems(data);
+        if (isMounted) {
+          setItems(data || []);
         }
       } catch (err) {
         // Silently preserve state if network error occurs

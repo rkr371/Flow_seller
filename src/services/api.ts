@@ -7,7 +7,6 @@ import {
   AutomationRule,
   MarketplaceStoreConnection,
 } from '../types';
-import { initialOrders, initialInventory, initialProducts } from '../data/mockData';
 
 const TOKEN_KEY = 'flowseller_auth_token';
 
@@ -36,41 +35,41 @@ const defaultMarketplaces: MarketplaceCardData[] = [
     id: 'amazon',
     name: 'Amazon India',
     code: 'amazon',
-    status: 'Demo Connected',
-    ordersCount: 52,
-    salesVolume: '₹21,450',
-    activeListings: 12,
-    lastSync: '2 mins ago',
+    status: 'Not Connected',
+    ordersCount: 0,
+    salesVolume: '₹0',
+    activeListings: 0,
+    lastSync: 'Never',
   },
   {
     id: 'flipkart',
     name: 'Flipkart',
     code: 'flipkart',
-    status: 'Demo Connected',
-    ordersCount: 41,
-    salesVolume: '₹15,200',
-    activeListings: 10,
-    lastSync: '5 mins ago',
+    status: 'Not Connected',
+    ordersCount: 0,
+    salesVolume: '₹0',
+    activeListings: 0,
+    lastSync: 'Never',
   },
   {
     id: 'meesho',
     name: 'Meesho',
     code: 'meesho',
-    status: 'Demo Connected',
-    ordersCount: 22,
-    salesVolume: '₹7,150',
-    activeListings: 8,
-    lastSync: '12 mins ago',
+    status: 'Not Connected',
+    ordersCount: 0,
+    salesVolume: '₹0',
+    activeListings: 0,
+    lastSync: 'Never',
   },
   {
     id: 'shopify',
     name: 'Shopify Store',
     code: 'shopify',
-    status: 'Demo Connected',
-    ordersCount: 11,
-    salesVolume: '₹4,700',
-    activeListings: 12,
-    lastSync: '15 mins ago',
+    status: 'Not Connected',
+    ordersCount: 0,
+    salesVolume: '₹0',
+    activeListings: 0,
+    lastSync: 'Never',
   },
 ];
 
@@ -307,7 +306,7 @@ export async function fetchProductsApi(
       updatedAt: p.updatedAt,
     }));
   } catch (err) {
-    return initialProducts;
+    return [];
   }
 }
 
@@ -593,7 +592,7 @@ export async function fetchInventoryApi(
       unitPrice: item.unitPrice,
     }));
   } catch (err) {
-    return initialInventory;
+    return [];
   }
 }
 
@@ -641,7 +640,7 @@ export async function fetchOrdersApi(
       quantity: o.quantity || 1,
     }));
   } catch (err) {
-    return initialOrders;
+    return [];
   }
 }
 
@@ -701,76 +700,7 @@ export async function fetchMarketplacesApi(): Promise<MarketplaceCardData[]> {
       permissions: c.permissions,
     }));
   } catch (err) {
-    return [
-      {
-        id: 'conn_amz',
-        name: 'Amazon India',
-        code: 'amazon',
-        status: 'Connected',
-        accountName: 'APEX_AMZ_IN_981',
-        isDemoMode: false,
-        totalListings: 14,
-        activeListings: 12,
-        publishedListings: 12,
-        pendingListings: 2,
-        failedListings: 0,
-        ordersCount: 58,
-        lowStockAlerts: 1,
-        salesVolume: '₹22,450',
-        lastSync: '2 mins ago',
-      },
-      {
-        id: 'conn_fk',
-        name: 'Flipkart',
-        code: 'flipkart',
-        status: 'Connected',
-        accountName: 'APEX_FK_BLR',
-        isDemoMode: true,
-        totalListings: 12,
-        activeListings: 10,
-        publishedListings: 10,
-        pendingListings: 1,
-        failedListings: 1,
-        ordersCount: 41,
-        lowStockAlerts: 2,
-        salesVolume: '₹15,800',
-        lastSync: '5 mins ago',
-      },
-      {
-        id: 'conn_msh',
-        name: 'Meesho',
-        code: 'meesho',
-        status: 'Connected',
-        accountName: 'Supplier ID: 894120',
-        isDemoMode: true,
-        totalListings: 10,
-        activeListings: 8,
-        publishedListings: 8,
-        pendingListings: 2,
-        failedListings: 0,
-        ordersCount: 19,
-        lowStockAlerts: 1,
-        salesVolume: '₹5,750',
-        lastSync: '12 mins ago',
-      },
-      {
-        id: 'conn_shp',
-        name: 'Shopify Store',
-        code: 'shopify',
-        status: 'Connected',
-        accountName: 'apex-retail-in.myshopify.com',
-        isDemoMode: true,
-        totalListings: 14,
-        activeListings: 12,
-        publishedListings: 12,
-        pendingListings: 2,
-        failedListings: 0,
-        ordersCount: 8,
-        lowStockAlerts: 0,
-        salesVolume: '₹4,500',
-        lastSync: '15 mins ago',
-      },
-    ];
+    return defaultMarketplaces;
   }
 }
 

@@ -1,5 +1,4 @@
 import { getAuthToken } from './api';
-import { initialOrders, initialInventory, initialProducts } from '../data/mockData';
 import { GoogleGenAI } from '@google/genai';
 import { ChatActionExecution } from '../types';
 import { clientSyncAmazon } from './clientStore';
@@ -28,21 +27,32 @@ export interface ChatHistoryPayload {
 
 // Client-side calculated store metrics
 function computeStoreMetrics() {
-  const totalOrders = initialOrders.length;
-  const totalRevenueNum = initialOrders.reduce((sum, o) => {
-    const val = parseFloat(o.amount.replace(/[^0-9.]/g, '')) || 0;
+  let storedOrders: any[] = [];
+  let storedInventory: any[] = [];
+  try {
+    const ordRaw = localStorage.getItem('flowseller_orders');
+    if (ordRaw) storedOrders = JSON.parse(ordRaw);
+  } catch {}
+  try {
+    const invRaw = localStorage.getItem('flowseller_inventory');
+    if (invRaw) storedInventory = JSON.parse(invRaw);
+  } catch {}
+
+  const totalOrders = storedOrders.length;
+  const totalRevenueNum = storedOrders.reduce((sum, o) => {
+    const val = o.numericAmount || parseFloat(String(o.amount).replace(/[^0-9.]/g, '')) || 0;
     return sum + val;
   }, 0);
 
-  const lowStockItems = initialInventory.filter((i) => i.available > 0 && i.available < 10);
-  const outOfStockItems = initialInventory.filter((i) => i.available === 0);
+  const lowStockItems = storedInventory.filter((i) => i.available > 0 && i.available < 10);
+  const outOfStockItems = storedInventory.filter((i) => i.available === 0);
 
   // Approximate COGS at ~58%, fees at ~18%, shipping at ~4.6%
   const estimatedCogs = totalRevenueNum * 0.58;
   const estimatedFees = totalRevenueNum * 0.18;
   const estimatedShipping = totalRevenueNum * 0.046;
   const estimatedNetProfit = totalRevenueNum - (estimatedCogs + estimatedFees + estimatedShipping);
-  const profitMarginPct = totalRevenueNum > 0 ? ((estimatedNetProfit / totalRevenueNum) * 100).toFixed(1) : '19.4';
+  const profitMarginPct = totalRevenueNum > 0 ? ((estimatedNetProfit / totalRevenueNum) * 100).toFixed(1) : '0.0';
 
   return {
     totalRevenueNum,

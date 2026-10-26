@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Bell,
   AlertTriangle,
@@ -11,9 +11,11 @@ import {
   ArrowRight,
   Filter,
   Check,
-  Trash2
+  Trash2,
+  Loader2,
 } from 'lucide-react';
 import { NavItemKey } from '../types';
+import { fetchProductsApi, fetchOrdersApi } from '../services/api';
 
 interface AlertItem {
   id: string;
@@ -27,82 +29,102 @@ interface AlertItem {
   targetTab?: NavItemKey;
 }
 
-const initialAlerts: AlertItem[] = [
-  {
-    id: 'alt-1',
-    type: 'stock',
-    severity: 'high',
-    title: 'Critical Low Stock: 10-inch LED Selfie Ring Light',
-    description: 'Only 2 units remaining across Flipkart and Meesho. Reorder soon to prevent automatic listing suspension.',
-    timestamp: '25m ago',
-    isRead: false,
-    actionText: 'Manage Inventory',
-    targetTab: 'Inventory',
-  },
-  {
-    id: 'alt-2',
-    type: 'stock',
-    severity: 'high',
-    title: 'Stockout Notice: HD 1080p Webcam',
-    description: '0 units remaining. Listings on Amazon and Flipkart have been automatically marked Out of Stock.',
-    timestamp: '1h ago',
-    isRead: false,
-    actionText: 'View Product',
-    targetTab: 'Products',
-  },
-  {
-    id: 'alt-3',
-    type: 'order',
-    severity: 'medium',
-    title: '18 Orders Awaiting Packaging & Courier Pickup',
-    description: 'Carrier dispatch cutoff for today is 05:00 PM. Generate shipping manifests to prevent late dispatch rate penalties.',
-    timestamp: '2h ago',
-    isRead: false,
-    actionText: 'View Pending Orders',
-    targetTab: 'Orders',
-  },
-  {
-    id: 'alt-4',
-    type: 'stock',
-    severity: 'medium',
-    title: 'Low Stock: Fast Charging 65W GaN Charger Adapter',
-    description: '3 units remaining in main warehouse. Average sell-through is 1.5 units/day.',
-    timestamp: '3h ago',
-    isRead: true,
-    actionText: 'Check Inventory',
-    targetTab: 'Inventory',
-  },
-  {
-    id: 'alt-5',
-    type: 'return',
-    severity: 'medium',
-    title: 'Customer Return: ProBass Earbuds ANC (#ORD-9831)',
-    description: 'Return delivered back to hub via Ekart Logistics. Item quality check required before restocking.',
-    timestamp: '5h ago',
-    isRead: true,
-    actionText: 'View Orders',
-    targetTab: 'Orders',
-  },
-  {
-    id: 'alt-6',
-    type: 'system',
-    severity: 'low',
-    title: 'Multi-Channel Inventory Sync Completed',
-    description: 'Stock levels reconciled across Amazon India, Flipkart, Meesho, and Shopify without discrepancies.',
-    timestamp: '6h ago',
-    isRead: true,
-    actionText: 'View Channel Listings',
-    targetTab: 'Listings',
-  },
-];
-
 interface AlertsViewProps {
   onNavigateToTab?: (tab: NavItemKey) => void;
 }
 
 export const AlertsView: React.FC<AlertsViewProps> = ({ onNavigateToTab }) => {
-  const [alerts, setAlerts] = useState<AlertItem[]>(initialAlerts);
+  const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [selectedFilter, setSelectedFilter] = useState<'All' | 'stock' | 'order' | 'system'>('All');
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    let isMounted = true;
+    async function loadAlerts() {
+      setIsLoading(true);
+      try {
+        const [products, orders] = await Promise.all([
+          fetchProductsApi(),
+          fetchOrdersApi(),
+        ]);
+        if (!isMounted) return;
+
+        const liveAlerts: AlertItem[] = [];
+
+        // Low stock alerts
+        (products || []).forEach((p, idx) => {
+          if (p.status !== 'Archived' && p.stock === 0) {
+            liveAlerts.push({
+              id: `stock-zero-${p.id || idx}`,
+              type: 'stock',
+              severity: 'high',
+              title: `Stockout Notice: ${p.name}`,
+              description: '0 units remaining. Connected channel listings marked Out of Stock.',
+              timestamp: 'Live',
+              isRead: false,
+              actionText: 'Restock Product',
+              targetTab: 'Products',
+            });
+          } else if (p.status !== 'Archived' && p.stock < 10) {
+            liveAlerts.push({
+              id: `stock-low-${p.id || idx}`,
+              type: 'stock',
+              severity: 'medium',
+              title: `Low Stock Warning: ${p.name}`,
+              description: `Only ${p.stock} units remaining. Buffer threshold is 10 units.`,
+              timestamp: 'Live',
+              isRead: false,
+              actionText: 'Manage Inventory',
+              targetTab: 'Inventory',
+            });
+          }
+        });
+
+        // Processing order alerts
+        const processingOrders = (orders || []).filter((o) => o.status === 'Processing' || o.status === 'Pending');
+        if (processingOrders.length > 0) {
+          liveAlerts.push({
+            id: 'ord-pending',
+            type: 'order',
+            severity: 'medium',
+            title: `${processingOrders.length} Order${processingOrders.length > 1 ? 's' : ''} Awaiting Fulfillment`,
+            description: 'Orders received from connected sales channels awaiting courier dispatch.',
+            timestamp: 'Live',
+            isRead: false,
+            actionText: 'View Orders',
+            targetTab: 'Orders',
+          });
+        }
+
+        // Return alerts
+        const returnOrders = (orders || []).filter((o) => o.status === 'Returned');
+        if (returnOrders.length > 0) {
+          liveAlerts.push({
+            id: 'ord-returned',
+            type: 'return',
+            severity: 'low',
+            title: `${returnOrders.length} Return${returnOrders.length > 1 ? 's' : ''} Logged`,
+            description: 'Customer returns recorded. Reversal inspection and restocking required.',
+            timestamp: 'Live',
+            isRead: true,
+            actionText: 'Audit Returns',
+            targetTab: 'Orders',
+          });
+        }
+
+        setAlerts(liveAlerts);
+      } catch {
+        // preserve empty
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    }
+
+    loadAlerts();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const unreadCount = alerts.filter((a) => !a.isRead).length;
 

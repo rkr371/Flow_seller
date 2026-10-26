@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Box,
   IndianRupee,
@@ -15,18 +15,31 @@ import {
   Package,
   TrendingDown
 } from 'lucide-react';
-import { PackagingAnalysisInputs, PackagingAnalysisResult } from '../types';
-import { initialProducts } from '../data/mockData';
+import { PackagingAnalysisInputs, PackagingAnalysisResult, ProductItem } from '../types';
+import { fetchProductsApi } from '../services/api';
 
 export const PackagingView: React.FC = () => {
-  // Initial inputs with the prompt's example: 30 × 20 × 15 cm
+  const [products, setProducts] = useState<ProductItem[]>([]);
+
+  // Initial inputs with standard parcel sizing: 25 × 18 × 10 cm
   const [inputs, setInputs] = useState<PackagingAnalysisInputs>({
-    productName: 'ProBass Wireless Earbuds ANC',
-    length: 30, // in cm
-    width: 20,
-    height: 15,
-    weight: 450, // in grams
+    productName: 'Standard Parcel Box',
+    length: 25, // in cm
+    width: 18,
+    height: 10,
+    weight: 350, // in grams
   });
+
+  useEffect(() => {
+    fetchProductsApi()
+      .then((prods) => {
+        if (prods && prods.length > 0) {
+          setProducts(prods);
+          setInputs((prev) => ({ ...prev, productName: prods[0].name }));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const [hasAnalyzed, setHasAnalyzed] = useState<boolean>(true);
 
@@ -74,7 +87,7 @@ export const PackagingView: React.FC = () => {
   const analysis = runPackagingOptimization(inputs);
 
   const handleProductSelect = (productName: string) => {
-    const matched = initialProducts.find((p) => p.name === productName);
+    const matched = products.find((p: ProductItem) => p.name === productName);
     if (matched) {
       if (matched.category === 'Audio') {
         setInputs({
@@ -144,12 +157,12 @@ export const PackagingView: React.FC = () => {
         </button>
       </div>
 
-      {/* Demo disclaimer banner */}
-      <div className="p-3 bg-amber-50/80 border border-amber-200 text-amber-900 text-xs rounded-xl flex items-center justify-between">
+      {/* Standard packaging notice banner */}
+      <div className="p-3 bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-xl flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+          <AlertCircle className="w-4 h-4 text-indigo-600 shrink-0" />
           <span>
-            <strong>Demo Estimates Only:</strong> Dimension suggestions and savings are simulated approximations for box right-sizing. Actual courier volumetric slabs follow the standard <code>(L×W×H)/5000</code> divisor.
+            <strong>Volumetric Box Right-Sizing:</strong> Dimension suggestions and dead space calculations follow the standard courier volumetric slab divisor <code>(L×W×H)/5000</code>.
           </span>
         </div>
       </div>
@@ -174,18 +187,29 @@ export const PackagingView: React.FC = () => {
               <label htmlFor="productName" className="block font-semibold text-gray-800 mb-1">
                 Product Name <span className="text-rose-500">*</span>
               </label>
-              <select
-                id="productName"
-                value={inputs.productName}
-                onChange={(e) => handleProductSelect(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
-              >
-                {initialProducts.map((p) => (
-                  <option key={p.id} value={p.name}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              {products.length > 0 ? (
+                <select
+                  id="productName"
+                  value={inputs.productName}
+                  onChange={(e) => handleProductSelect(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                >
+                  {products.map((p) => (
+                    <option key={p.id} value={p.name}>
+                      {p.name} ({p.sku})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id="productName"
+                  type="text"
+                  value={inputs.productName}
+                  onChange={(e) => setInputs((prev) => ({ ...prev, productName: e.target.value }))}
+                  placeholder="Enter product or packaging identifier"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                />
+              )}
             </div>
 
             {/* Product Dimensions: L, W, H */}

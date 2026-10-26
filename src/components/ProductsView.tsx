@@ -28,7 +28,6 @@ import {
   Info
 } from 'lucide-react';
 import { ProductItem, ProductStatusType } from '../types';
-import { initialProducts } from '../data/mockData';
 import {
   fetchProductsApi,
   createProductApi,
@@ -63,7 +62,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   onNavigateToListings,
   onSearchChange,
 }) => {
-  const [products, setProducts] = useState<ProductItem[]>(initialProducts);
+  const [products, setProducts] = useState<ProductItem[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>(globalSearchQuery);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedStockFilter, setSelectedStockFilter] = useState<string>('All');
@@ -95,9 +94,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     setIsLoading(true);
     try {
       const data = await fetchProductsApi();
-      if (data && data.length > 0) {
-        setProducts(data);
-      }
+      setProducts(data || []);
     } catch (err) {
       // Retain optimistic state if offline
     } finally {

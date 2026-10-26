@@ -242,64 +242,7 @@ class Storage {
   private automationRules = new Map<string, DbAutomationRule>();
 
   constructor() {
-    this.initDefaultSeller();
-  }
-
-  private initDefaultSeller() {
-    const demoUserId = 'usr_seller_default_1';
-    const demoPasswordHash = hashPassword('demo12345');
-
-    // Default demo seller account
-    const defaultUser: DbUser = {
-      id: demoUserId,
-      email: 'seller@flowseller.ai',
-      passwordHash: demoPasswordHash,
-      displayName: 'Rajesh Sharma',
-      createdAt: new Date().toISOString(),
-    };
-    this.users.set(defaultUser.id, defaultUser);
-
-    const defaultProfile: DbSellerProfile = {
-      userId: demoUserId,
-      name: 'Rajesh Sharma',
-      storeName: 'Apex Retailers India',
-      email: 'seller@flowseller.ai',
-      phone: '+91 98765 43210',
-      tier: 'Multi-Channel Pro',
-      gstin: '29AAAAA0000A1Z5',
-      currency: 'INR (₹)',
-      updatedAt: new Date().toISOString(),
-    };
-    this.sellerProfiles.set(demoUserId, defaultProfile);
-    this.seedDemoDataForUser(demoUserId);
-
-    // Also seed user account for the owner rkr24112008@gmail.com
-    const ownerUserId = 'usr_seller_rkr24112008';
-    const ownerEmail = 'rkr24112008@gmail.com';
-    const ownerPasswordHash = hashPassword('demo12345');
-
-    const ownerUser: DbUser = {
-      id: ownerUserId,
-      email: ownerEmail,
-      passwordHash: ownerPasswordHash,
-      displayName: 'RKR Seller',
-      createdAt: new Date().toISOString(),
-    };
-    this.users.set(ownerUser.id, ownerUser);
-
-    const ownerProfile: DbSellerProfile = {
-      userId: ownerUserId,
-      name: 'RKR Seller',
-      storeName: 'FlowSeller Retailers India',
-      email: ownerEmail,
-      phone: '+91 98765 43210',
-      tier: 'Multi-Channel Pro',
-      gstin: '29AAAAA0000A1Z5',
-      currency: 'INR (₹)',
-      updatedAt: new Date().toISOString(),
-    };
-    this.sellerProfiles.set(ownerUserId, ownerProfile);
-    this.seedDemoDataForUser(ownerUserId);
+    // Clean production initialization: all stores start with zero demo data.
   }
 
   public seedDemoDataForUser(userId: string) {
@@ -1310,9 +1253,6 @@ class Storage {
     } catch (sqlErr) {
       console.warn('SQL createUser notice:', sqlErr);
     }
-
-    // Seed initial demo catalog for newly registered seller
-    this.seedDemoDataForUser(id);
 
     return { user, profile };
   }
@@ -2889,9 +2829,8 @@ class Storage {
         enabled: true,
         requiresConsent: false,
         consentGranted: true,
-        lastExecution: new Date(Date.now() - 180000).toISOString(),
-        lastResult: 'warning',
-        summary: 'Detected 1 SKU below buffer threshold (Mechanical Gaming Keyboard RGB: 3 units reserved).',
+        lastResult: 'idle',
+        summary: 'Rule active and monitoring store inventory.',
       },
       {
         ruleKey: 'failed_sync_alerts',
@@ -2903,9 +2842,8 @@ class Storage {
         enabled: true,
         requiresConsent: false,
         consentGranted: true,
-        lastExecution: new Date(Date.now() - 300000).toISOString(),
-        lastResult: 'success',
-        summary: 'All marketplace synchronization jobs operational with 0 recent API connection errors.',
+        lastResult: 'idle',
+        summary: 'Rule active and monitoring marketplace API connections.',
       },
       {
         ruleKey: 'new_order_notifications',
@@ -2917,9 +2855,8 @@ class Storage {
         enabled: true,
         requiresConsent: false,
         consentGranted: true,
-        lastExecution: new Date(Date.now() - 600000).toISOString(),
-        lastResult: 'success',
-        summary: 'Processed 8 multi-channel orders in last 24 hours without fulfillment conflicts.',
+        lastResult: 'idle',
+        summary: 'Rule active and listening for new customer orders.',
       },
       {
         ruleKey: 'listing_validation_reminders',
@@ -2931,9 +2868,8 @@ class Storage {
         enabled: true,
         requiresConsent: false,
         consentGranted: true,
-        lastExecution: new Date(Date.now() - 1200000).toISOString(),
-        lastResult: 'warning',
-        summary: '1 draft listing requires Flipkart FSN validation before scheduled publish.',
+        lastResult: 'idle',
+        summary: 'Rule active. Automatically checks marketplace catalog compliance.',
       },
       {
         ruleKey: 'inventory_discrepancy_alerts',
@@ -2945,9 +2881,8 @@ class Storage {
         enabled: true,
         requiresConsent: true,
         consentGranted: true,
-        lastExecution: new Date(Date.now() - 900000).toISOString(),
-        lastResult: 'success',
-        summary: 'Central catalog stock perfectly reconciled with 4 connected channel allocations.',
+        lastResult: 'idle',
+        summary: 'Rule active. Prevents overselling across connected sales channels.',
       },
       {
         ruleKey: 'daily_ops_summary',
@@ -2959,9 +2894,8 @@ class Storage {
         enabled: true,
         requiresConsent: false,
         consentGranted: true,
-        lastExecution: new Date(Date.now() - 3600000 * 12).toISOString(),
-        lastResult: 'success',
-        summary: 'Daily brief compiled: ₹48,500 GMV, 126 multi-channel orders, 98.4% fulfillment rate.',
+        lastResult: 'idle',
+        summary: 'Rule active. Compiles daily multi-channel summary digests.',
       },
       {
         ruleKey: 'scheduled_sync',
@@ -2973,9 +2907,8 @@ class Storage {
         enabled: true,
         requiresConsent: true,
         consentGranted: true,
-        lastExecution: new Date(Date.now() - 120000).toISOString(),
-        lastResult: 'success',
-        summary: 'Periodic sync cycle completed for Amazon, Flipkart, Meesho, and Shopify.',
+        lastResult: 'idle',
+        summary: 'Rule active. Runs periodic multi-channel catalog synchronization.',
       },
     ];
 
