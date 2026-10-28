@@ -20,6 +20,7 @@ import {
   KeyRound,
   ArrowLeft,
   Sparkles,
+  Play,
 } from 'lucide-react';
 import { loginUser, registerUser, forgotPasswordUser } from '../services/api';
 import { SellerProfile } from '../types';
@@ -260,10 +261,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
                 <button
                   type="button"
                   onClick={onReplayIntro}
-                  className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold backdrop-blur-md transition-all cursor-pointer"
+                  className="mt-3.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold backdrop-blur-md transition-all cursor-pointer shadow-xs hover:scale-105"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-[#FFD700]" />
-                  <span>Replay Animated Intro</span>
+                  <Play className="w-3.5 h-3.5 fill-current text-[#FF6B35]" />
+                  <span>Watch Video Intro</span>
                 </button>
               )}
             </div>
@@ -330,8 +331,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
                   onClick={onReplayIntro}
                   className="mt-2 text-xs font-semibold text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-[#FF6B35]" />
-                  <span>Watch Animated Intro</span>
+                  <Play className="w-3.5 h-3.5 fill-current text-[#FF6B35]" />
+                  <span>Watch Video Intro</span>
                 </button>
               )}
             </div>

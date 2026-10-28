@@ -12,6 +12,7 @@ import {
   Package,
   ShoppingCart,
   Sparkles,
+  Play,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -452,7 +453,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Right section: Intro Tour, Sound, Notification & Seller Profile */}
           <div className="flex items-center gap-1.5 sm:gap-3">
-            {/* Replay Intro Button */}
+            {/* Replay Video Intro Button */}
             {onReplayIntro && (
               <button
                 type="button"
@@ -461,11 +462,11 @@ export const Header: React.FC<HeaderProps> = ({
                   onReplayIntro();
                 }}
                 className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-50 via-indigo-50 to-orange-50 hover:from-sky-100 hover:to-orange-100 border border-sky-200 text-sky-900 text-xs font-bold shadow-2xs hover:shadow-xs transition-all cursor-pointer"
-                title="Replay UTRAJ Seller Desk Animated Intro"
+                title="Play UTRAJ Seller Desk Video Intro"
               >
-                <Sparkles className="w-3.5 h-3.5 text-[#FF6B35] animate-pulse" />
-                <span className="hidden sm:inline">Intro Tour</span>
-                <span className="sm:hidden">Intro</span>
+                <Play className="w-3.5 h-3.5 fill-current text-[#FF6B35]" />
+                <span className="hidden sm:inline">Intro Video</span>
+                <span className="sm:hidden">Video</span>
               </button>
             )}
 

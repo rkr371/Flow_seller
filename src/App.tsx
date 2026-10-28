@@ -121,7 +121,23 @@ export default function App() {
     setCurrentTab('Dashboard');
   };
 
-  // 1. Session Restoration Loading Screen
+  // 1. Starting Page Loading Video Screen (plays uploaded gemini_generated_video_8d8d941a.mp4)
+  if (showIntro) {
+    return (
+      <UtrajIntroScreen
+        onComplete={() => {
+          setShowIntro(false);
+          setIsReplayingIntro(false);
+          try {
+            sessionStorage.setItem('utraj_intro_seen', 'true');
+          } catch {}
+        }}
+        isReplay={isReplayingIntro}
+      />
+    );
+  }
+
+  // 2. Session Restoration Loading Screen (if video completed/skipped but auth check in flight)
   if (isAuthLoading) {
     return (
       <div
@@ -139,30 +155,16 @@ export default function App() {
     );
   }
 
-  // 2. Unauthenticated State
+  // 3. Unauthenticated State
   if (!isAuthenticated || !sellerProfile) {
     return (
-      <>
-        {showIntro && (
-          <UtrajIntroScreen
-            onComplete={() => {
-              setShowIntro(false);
-              setIsReplayingIntro(false);
-              try {
-                sessionStorage.setItem('utraj_intro_seen', 'true');
-              } catch {}
-            }}
-            isReplay={isReplayingIntro}
-          />
-        )}
-        <LoginPage
-          onLogin={handleLogin}
-          onReplayIntro={() => {
-            setIsReplayingIntro(true);
-            setShowIntro(true);
-          }}
-        />
-      </>
+      <LoginPage
+        onLogin={handleLogin}
+        onReplayIntro={() => {
+          setIsReplayingIntro(true);
+          setShowIntro(true);
+        }}
+      />
     );
   }
 
