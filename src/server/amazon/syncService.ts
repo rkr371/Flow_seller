@@ -203,7 +203,7 @@ class AmazonSyncService {
    * Execute manual synchronization pipeline:
    * 1. Retrieve Amazon Orders (with order items)
    * 2. Retrieve Amazon FBA/Merchant Inventory
-   * 3. Map & deduplicate into FlowSeller internal models
+   * 3. Map & deduplicate into Utraj Seller Desk internal models
    * 4. Update sync timestamps & status
    */
   public async runSync(userId: string, mockDataOverride?: { orders?: AmazonOrder[]; inventory?: AmazonInventorySummary[] }): Promise<SyncResult> {

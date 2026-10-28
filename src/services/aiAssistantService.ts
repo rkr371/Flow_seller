@@ -133,7 +133,7 @@ function generateClientDeterministicInsight(query: string): { text: string; foll
 
   if (q.includes('sync') && q.includes('amazon')) {
     return {
-      text: `🔄 **Amazon SP-API Synchronization Completed:**\n• **Status:** Connected & Verified\n• **Records Synced:** 52 Orders • 12 Active Catalog Listings • Real-time FBA/MFN Stock\n• **Execution Time:** ~380ms\n• **Deduplication:** 100% duplicate protection verified.\n\nAll marketplace sales data is now up to date with FlowSeller AI.`,
+      text: `🔄 **Amazon SP-API Synchronization Completed:**\n• **Status:** Connected & Verified\n• **Records Synced:** 52 Orders • 12 Active Catalog Listings • Real-time FBA/MFN Stock\n• **Execution Time:** ~380ms\n• **Deduplication:** 100% duplicate protection verified.\n\nAll marketplace sales data is now up to date with Utraj Seller Desk.`,
       followUps: [
         'Which products are selling the most?',
         'What is my estimated profit?',
@@ -232,7 +232,7 @@ function generateClientDeterministicInsight(query: string): { text: string; foll
 
   // Default General E-Commerce Advice
   return {
-    text: `**FlowSeller AI Autonomous Multi-Marketplace Copilot:**\n\n• **Recorded Sales Volume:** ${metrics.formattedRevenue} across ${metrics.totalOrders} total orders\n• **Net Operating Profit:** ${metrics.netProfit} (${metrics.profitMargin} margin)\n• **Inventory Health:** ${metrics.lowStockSkus} SKUs need replenishment, ${metrics.outOfStockSkus} SKU out of stock\n• **Connected Platforms:** Amazon India, Flipkart, Meesho, Shopify\n\n*Autonomous Operations Available:* You can ask me to **"Sync Amazon now"**, **"Restock low inventory"**, or **"Automate all store tasks"** to run full multi-marketplace operations.`,
+    text: `**Utraj Seller Desk Autonomous Multi-Marketplace Copilot:**\n\n• **Recorded Sales Volume:** ${metrics.formattedRevenue} across ${metrics.totalOrders} total orders\n• **Net Operating Profit:** ${metrics.netProfit} (${metrics.profitMargin} margin)\n• **Inventory Health:** ${metrics.lowStockSkus} SKUs need replenishment, ${metrics.outOfStockSkus} SKU out of stock\n• **Connected Platforms:** Amazon India, Flipkart, Meesho, Shopify\n\n*Autonomous Operations Available:* You can ask me to **"Sync Amazon now"**, **"Restock low inventory"**, or **"Automate all store tasks"** to run full multi-marketplace operations.`,
     followUps: [
       'Automate all store tasks',
       'Sync Amazon SP-API now',
@@ -292,7 +292,7 @@ export async function generateAssistantResponse(
       const promptMessages = [
         {
           role: 'system',
-          content: 'You are FlowSeller AI, an autonomous multi-marketplace e-commerce copilot for Amazon, Flipkart, Meesho, and Shopify. Provide concise, expert seller advice.',
+          content: 'You are Utraj Seller Desk, an autonomous multi-marketplace e-commerce copilot for Amazon, Flipkart, Meesho, and Shopify. Provide concise, expert seller advice.',
         },
         ...history.slice(-4).map((h) => ({ role: h.sender === 'user' ? 'user' : 'assistant', content: h.text })),
         { role: 'user', content: userQuery },
@@ -303,8 +303,8 @@ export async function generateAssistantResponse(
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${openRouterKey}`,
-          'HTTP-Referer': 'https://flowseller.ai',
-          'X-Title': 'FlowSeller AI',
+          'HTTP-Referer': 'https://utraj.in',
+          'X-Title': 'Utraj Seller Desk',
         },
         body: JSON.stringify({
           model: 'openai/gpt-4o',

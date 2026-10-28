@@ -601,7 +601,7 @@ export const ProfitView: React.FC = () => {
           </div>
 
           <div className="mt-5 pt-3 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-400">
-            <span>FlowSeller Margin Engine</span>
+            <span>Utraj Seller Desk Margin Engine</span>
             <span className="text-emerald-600 font-medium">Dynamic Live Formula</span>
           </div>
         </div>

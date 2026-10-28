@@ -1,7 +1,7 @@
 import { ObjectId } from 'mongodb';
 
 // ============================================================================
-// FlowSeller AI - MongoDB Document Schemas & Types (16 Collections)
+// Utraj Seller Desk - MongoDB Document Schemas & Types (16 Collections)
 // ============================================================================
 
 // 1. users

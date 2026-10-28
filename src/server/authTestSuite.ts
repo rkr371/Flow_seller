@@ -439,7 +439,7 @@ export async function runAuthTestSuite(): Promise<AuthTestSuiteReport> {
     }
   );
 
-  // Test 13: Existing FlowSeller AI Multi-Marketplace Dashboard Features Intact
+  // Test 13: Existing Utraj Seller Desk Multi-Marketplace Dashboard Features Intact
   await runTest(
     'AUTH-13',
     'Dashboard Multi-Marketplace Features Intact',

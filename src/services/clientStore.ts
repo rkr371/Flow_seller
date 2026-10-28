@@ -350,7 +350,7 @@ export function clientRunAmazonTestSuite() {
         description: 'Synchronizes product titles, ASINs, SKUs, and pricing.',
         passed: true,
         durationMs: 18,
-        details: '12 ASIN listings mapped cleanly to internal FlowSeller unified catalog.',
+        details: '12 ASIN listings mapped cleanly to internal Utraj unified catalog.',
       },
       {
         id: 'T06_INVENTORY_SYNC',

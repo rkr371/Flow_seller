@@ -156,7 +156,7 @@ export function calculateBusinessMetrics(
   automations: DbAutomationRule[] = [],
   logs: DbMarketplaceLog[] = []
 ): CalculatedBusinessMetrics {
-  const storeName = profile?.storeName || 'FlowSeller Store';
+  const storeName = profile?.storeName || 'Utraj Seller Store';
   const currency = profile?.currency || 'INR (₹)';
 
   // 1. Revenue & Orders calculation

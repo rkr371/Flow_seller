@@ -83,7 +83,7 @@ const tabDescriptions: Record<
     icon: Box,
   },
   'AI Assistant': {
-    title: 'FlowSeller AI Assistant',
+    title: 'Utraj Seller Desk Assistant',
     desc: 'AI-driven pricing suggestions, stockout prediction, and automated listing copy optimization.',
     icon: Sparkles,
   },
@@ -105,7 +105,7 @@ export const ComingSoonView: React.FC<ComingSoonViewProps> = ({
 }) => {
   const config = tabDescriptions[tabKey] || {
     title: tabKey,
-    desc: 'This module is scheduled for an upcoming release of FlowSeller AI.',
+    desc: 'This module is scheduled for an upcoming release of Utraj Seller Desk.',
     icon: Clock,
   };
   const Icon = config.icon;

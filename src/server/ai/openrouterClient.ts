@@ -39,8 +39,8 @@ export async function callOpenRouterAi(
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${apiKey}`,
-          'HTTP-Referer': 'https://flowseller.ai',
-          'X-Title': 'FlowSeller AI Multi-Marketplace Copilot',
+          'HTTP-Referer': 'https://utraj.in',
+          'X-Title': 'Utraj Seller Desk Multi-Marketplace Copilot',
         },
         body: JSON.stringify({
           model,

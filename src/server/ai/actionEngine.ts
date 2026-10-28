@@ -75,7 +75,7 @@ export function detectActionIntent(query: string): ActionExecutionResult['action
 }
 
 /**
- * Executes the requested automated task across FlowSeller AI systems.
+ * Executes the requested automated task across Utraj Seller Desk systems.
  */
 export async function executeAutomatedTask(
   userId: string,

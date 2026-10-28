@@ -431,7 +431,7 @@ export const AutomationCenterView: React.FC = () => {
             </div>
 
             <p className="text-gray-600 leading-relaxed bg-gray-50 p-3.5 rounded-lg border border-gray-200">
-              FlowSeller AI requires your explicit consent before enabling background multi-marketplace routines.
+              Utraj Seller Desk requires your explicit consent before enabling background multi-marketplace routines.
               Enabling this automation allows autonomous catalog synchronization, stock buffer reservations, and alert dispatching under your seller credentials.
             </p>
 

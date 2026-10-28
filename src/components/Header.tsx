@@ -200,10 +200,10 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="flex flex-col text-left">
                 <div className="flex items-center gap-1.5 leading-none">
                   <span className="text-sm sm:text-base font-extrabold tracking-tight text-gray-900 font-['Montserrat',sans-serif]">
-                    FlowSeller <span className="text-indigo-600">AI</span>
+                    Utraj <span className="text-[#0284C7]">Seller Desk</span>
                   </span>
-                  <span className="hidden xl:inline-block text-[9px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded border border-indigo-200">
-                    UTRAJ Suite
+                  <span className="hidden xl:inline-block text-[9px] font-bold uppercase tracking-wider bg-sky-50 text-sky-700 px-1.5 py-0.5 rounded border border-sky-200">
+                    Pro
                   </span>
                 </div>
                 <span className="hidden sm:inline-block text-[10px] text-gray-500 font-medium tracking-tight mt-0.5">

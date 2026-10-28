@@ -223,7 +223,7 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
               <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                 <div>
                   <span className="font-semibold text-indigo-900 block mb-0.5">Need the sample CSV format?</span>
-                  <p className="text-indigo-700">Download the official FlowSeller template with pre-mapped columns and sample product rows.</p>
+                  <p className="text-indigo-700">Download the official Utraj Seller Desk template with pre-mapped columns and sample product rows.</p>
                 </div>
                 <button
                   type="button"

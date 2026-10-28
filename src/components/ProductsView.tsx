@@ -312,7 +312,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           {/* Download CSV Template */}
           <a
             href="/api/products/template-csv"
-            download="FlowSeller_Product_Import_Template.csv"
+            download="Utraj_Product_Import_Template.csv"
             className="text-xs text-gray-700 hover:text-gray-900 bg-white border border-gray-200 px-3 py-2 rounded-lg font-medium cursor-pointer flex items-center gap-1.5 shadow-xs hover:bg-gray-50 transition-colors"
             title="Download CSV Template for Bulk Upload"
           >

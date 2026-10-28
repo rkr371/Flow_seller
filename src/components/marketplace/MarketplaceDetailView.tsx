@@ -160,7 +160,7 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
     color: 'Black',
     size: 'Standard',
     material: 'Commercial Grade',
-    vendor: 'FlowSeller Retailers',
+    vendor: 'Utraj Retailers',
   });
   const [uploadValidation, setUploadValidation] = useState<{
     isValid: boolean;
@@ -539,7 +539,7 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
       color: 'Black',
       size: 'Standard',
       material: 'Commercial Polymer',
-      vendor: p.brand || 'FlowSeller Retailers',
+      vendor: p.brand || 'Utraj Retailers',
     });
     setUploadImages(p.images?.length ? p.images : p.imageUrl ? [p.imageUrl] : []);
     setUploadStep(2);
@@ -1423,7 +1423,7 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
                       color: 'Black',
                       size: 'Standard',
                       material: 'Polymer',
-                      vendor: 'FlowSeller Retailers',
+                      vendor: 'Utraj Retailers',
                     });
                     setUploadStep(2);
                   }}
@@ -1906,7 +1906,7 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
                   <span>Confirmation Required Prior to Live Marketplace Submission</span>
                 </div>
                 <p className="text-amber-800 leading-relaxed text-[11px]">
-                  FlowSeller AI will submit this catalog record to the official authorized API of {channelName}.
+                  Utraj Seller Desk will submit this catalog record to the official authorized API of {channelName}.
                   Never claim success unless confirmed by the marketplace endpoint.
                 </p>
                 <div className="pt-2 text-[11px] text-gray-600 space-y-1">
@@ -2363,7 +2363,7 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
                   </div>
                   <h3 className="text-sm font-bold text-gray-900">Official Shopify App OAuth 2.0</h3>
                   <p className="text-gray-600 leading-relaxed text-[11px]">
-                    Authorizes FlowSeller AI directly via Shopify Partner OAuth. Generates a secure, refreshable offline access token stored in the backend vault.
+                    Authorizes Utraj Seller Desk directly via Shopify Partner OAuth. Generates a secure, refreshable offline access token stored in the backend vault.
                   </p>
 
                   <div className="space-y-1.5">
@@ -2450,7 +2450,7 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
                   <span className="font-bold block">Amazon Selling Partner API (SP-API) Architecture</span>
                   <p className="text-[11px]">
                     Amazon SP-API requires Selling Partner authorization, an active LWA (Login with Amazon) application, and AWS IAM STS role assumption.
-                    FlowSeller AI connects to SP-API endpoints for India (fe region / mws.amazonservices.in) and global marketplaces.
+                    Utraj Seller Desk connects to SP-API endpoints for India (fe region / mws.amazonservices.in) and global marketplaces.
                   </p>
                 </div>
               </div>
@@ -2492,7 +2492,7 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
                     <label className="font-semibold text-gray-700 block mb-1">AWS IAM Role ARN</label>
                     <input
                       type="text"
-                      placeholder="arn:aws:iam::123456789012:role/FlowSellerSpApiRole"
+                      placeholder="arn:aws:iam::123456789012:role/UtrajSellerDeskSpApiRole"
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 font-mono text-[11px]"
                     />
                   </div>
@@ -2635,7 +2635,7 @@ export const MarketplaceDetailView: React.FC<MarketplaceDetailViewProps> = ({
                   </div>
                   <p className="text-[11px] text-purple-900">
                     Meesho does not offer a public self-serve open developer directory for generic third-party SaaS apps.
-                    Integrations operate via approved supplier accounts and FlowSeller AI&apos;s direct catalog feed automation.
+                    Integrations operate via approved supplier accounts and Utraj Seller Desk&apos;s direct catalog feed automation.
                   </p>
                   <div className="pt-1 flex items-center gap-2">
                     <a

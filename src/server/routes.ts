@@ -49,7 +49,7 @@ apiRouter.get('/health', async (req, res) => {
   res.json({
     status: 'ok',
     timestamp: new Date().toISOString(),
-    service: 'FlowSeller AI API Backend',
+    service: 'Utraj Seller Desk API Backend',
     database: {
       type: 'MongoDB Atlas (Primary) & Multi-Tenant Cache',
       mongodb: {
@@ -709,7 +709,7 @@ apiRouter.get('/products/template-csv', (req, res) => {
   const csvContent = [csvHeaders.join(','), sampleRow1.join(','), sampleRow2.join(',')].join('\n');
 
   res.setHeader('Content-Type', 'text/csv');
-  res.setHeader('Content-Disposition', 'attachment; filename="FlowSeller_Product_Import_Template.csv"');
+  res.setHeader('Content-Disposition', 'attachment; filename="Utraj_Product_Import_Template.csv"');
   res.send(csvContent);
 });
 
@@ -1236,7 +1236,7 @@ apiRouter.get('/marketplaces/:code/requirements', requireAuth, async (req: Authe
       scopes: ['seller.catalog', 'seller.orders', 'seller.inventory', 'seller.returns'],
       credentialsNeeded: ['Application ID', 'Application Secret', 'Seller Location ID'],
       sandboxSupported: true,
-      statusNote: 'Requires Flipkart Developer Portal verification. While verification is pending, FlowSeller AI provides full listing preparation and validation.',
+      statusNote: 'Requires Flipkart Developer Portal verification. While verification is pending, Utraj Seller Desk provides full listing preparation and validation.',
       manualFallbackAvailable: true,
     },
     meesho: {
@@ -1249,7 +1249,7 @@ apiRouter.get('/marketplaces/:code/requirements', requireAuth, async (req: Authe
       scopes: ['catalog.upload', 'orders.read', 'labels.download'],
       credentialsNeeded: ['Supplier ID', 'Supplier Secret Key', 'Pickup Warehouse Pincode'],
       sandboxSupported: false,
-      statusNote: 'Meesho third-party developer APIs require direct supplier account credentials. FlowSeller AI supports direct CSV catalog feeds and label downloads.',
+      statusNote: 'Meesho third-party developer APIs require direct supplier account credentials. Utraj Seller Desk supports direct CSV catalog feeds and label downloads.',
       manualFallbackAvailable: true,
     },
   };
@@ -1310,8 +1310,8 @@ apiRouter.get('/marketplace/shopify/callback', async (req: Request, res: Respons
         <html>
           <body style="font-family: sans-serif; text-align: center; padding: 40px;">
             <h2 style="color: #e11d48;">OAuth Error: Invalid or Expired State Parameter</h2>
-            <p>The authorization attempt timed out or was invalid. Please return to FlowSeller AI and try again.</p>
-            <a href="/#/marketplaces/shopify" style="color: #4f46e5; font-weight: bold;">Return to FlowSeller AI</a>
+            <p>The authorization attempt timed out or was invalid. Please return to Utraj Seller Desk and try again.</p>
+            <a href="/#/marketplaces/shopify" style="color: #4f46e5; font-weight: bold;">Return to Utraj Seller Desk</a>
           </body>
         </html>
       `);
@@ -1350,7 +1350,7 @@ apiRouter.get('/marketplace/shopify/callback', async (req: Request, res: Respons
         <body style="font-family: sans-serif; text-align: center; padding: 40px;">
           <h2 style="color: #e11d48;">Shopify Authorization Failed</h2>
           <p>${error.message || 'An unexpected error occurred during authorization.'}</p>
-          <a href="/#/marketplaces/shopify" style="color: #4f46e5; font-weight: bold;">Return to FlowSeller AI</a>
+          <a href="/#/marketplaces/shopify" style="color: #4f46e5; font-weight: bold;">Return to Utraj Seller Desk</a>
         </body>
       </html>
     `);
@@ -1508,7 +1508,7 @@ apiRouter.post('/marketplaces/bulk-prepare', requireAuth, async (req: Authentica
         };
       } else if (normalizedMktp === 'Shopify') {
         attributes = {
-          vendor: centralProduct.brand || 'FlowSeller Store',
+          vendor: centralProduct.brand || 'Utraj Seller Desk Store',
           tags: ['Multi-Marketplace', centralProduct.category],
         };
       }

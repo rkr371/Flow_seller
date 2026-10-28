@@ -132,7 +132,7 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
   const [flipkartSla, setFlipkartSla] = useState<string>('2');
   const [meeshoColor, setMeeshoColor] = useState<string>('Black');
   const [meeshoSize, setMeeshoSize] = useState<string>('Standard');
-  const [shopifyVendor, setShopifyVendor] = useState<string>('FlowSeller');
+  const [shopifyVendor, setShopifyVendor] = useState<string>('Utraj');
   const [shopifyTags, setShopifyTags] = useState<string>('electronics, trending, audio');
 
   // Open Create modal (optionally preselected with a central product)
@@ -146,7 +146,7 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
       setFormStock(String(p.stock || 25));
       setFormCategory(p.category);
       setFormDescription(p.description || '');
-      setFormBrand(p.brand || 'FlowSeller');
+      setFormBrand(p.brand || 'Utraj');
       setFormImages(p.images && p.images.length > 0 ? p.images : (p.imageUrl ? [p.imageUrl] : []));
     }
     setFormMarketplace('Amazon');
@@ -162,7 +162,7 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
     setFormStock(String(p.stock || 25));
     setFormCategory(p.category);
     setFormDescription(p.description || '');
-    setFormBrand(p.brand || 'FlowSeller');
+    setFormBrand(p.brand || 'Utraj');
     setFormImages(p.images && p.images.length > 0 ? p.images : (p.imageUrl ? [p.imageUrl] : []));
   };
 
@@ -1469,7 +1469,7 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
                   </div>
                   <div className="space-y-3">
                     <span className="text-gray-400 uppercase tracking-widest text-[10px]">
-                      {previewListing.attributes?.vendor || 'FlowSeller Store'}
+                      {previewListing.attributes?.vendor || 'Utraj Seller Desk Store'}
                     </span>
                     <h3 className="text-lg font-semibold text-gray-900">{previewListing.title}</h3>
                     <div className="text-2xl font-light text-gray-900">{previewListing.price}</div>
@@ -1532,7 +1532,7 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
                   </h3>
                   <p className="text-xs text-gray-500">
                     {confirmAction.type === 'delete'
-                      ? 'This will remove the listing record from FlowSeller.'
+                      ? 'This will remove the listing record from Utraj Seller Desk.'
                       : `Are you sure you want to push this listing data to ${confirmAction.listing.marketplace}?`}
                   </p>
                 </div>

@@ -46,7 +46,7 @@ export async function generateBusinessInsight(
   const sanitizedContext = buildSanitizedAiContext(metrics);
 
   const systemInstruction = `
-You are FlowSeller AI, an autonomous executive multi-channel e-commerce assistant and copilot for "${metrics.storeName}".
+You are Utraj Seller Desk, an autonomous executive multi-channel e-commerce assistant and copilot for "${metrics.storeName}".
 You specialize in managing sales, catalog listings, inventory replenishment, cross-channel pricing, and profit analytics across Amazon Seller Central, Flipkart Seller Hub, Meesho, and Shopify.
 
 STRICT OPERATING & TRAINING RULES:
@@ -65,7 +65,7 @@ STRICT OPERATING & TRAINING RULES:
    - If the user asks about operational tasks, present a prioritized checklist of high-impact actions.
 
 3. ACTION & AUTOMATION COPILOT:
-   - You can execute real operations in FlowSeller AI:
+   - You can execute real operations in Utraj Seller Desk:
      * Synchronize Amazon SP-API, Flipkart, and Shopify orders and catalog.
      * Auto-restock low inventory and safety buffers across channels.
      * Validate and prepare draft listings for marketplace publishing.
@@ -352,7 +352,7 @@ export function generateDeterministicInsight(query: string, metrics: CalculatedB
 
   // 12. How can I improve my inventory planning? / Forecasting
   if (q.includes('inventory planning') || q.includes('planning') || q.includes('forecast') || q.includes('buffer')) {
-    return `**Multi-Channel Inventory Planning Framework:**\n1. **Dynamic Safety Buffers:** Keep a 3-unit buffer reserved in FlowSeller AI to prevent simultaneous double-orders when inventory runs low.\n2. **Lead Time Buffer:** Allow 5-7 business days for vendor reordering before hitting critical stock levels.\n3. **Festival Surge Allocation:** Prior to major sale events (Amazon Great Indian Festival, Flipkart Big Billion Days), allocate 60% of inventory to Tier-1 channels.\n\n*Instant Action:* Say **"Restock low stock products"** to restore safety thresholds now.`;
+    return `**Multi-Channel Inventory Planning Framework:**\n1. **Dynamic Safety Buffers:** Keep a 3-unit buffer reserved in Utraj Seller Desk to prevent simultaneous double-orders when inventory runs low.\n2. **Lead Time Buffer:** Allow 5-7 business days for vendor reordering before hitting critical stock levels.\n3. **Festival Surge Allocation:** Prior to major sale events (Amazon Great Indian Festival, Flipkart Big Billion Days), allocate 60% of inventory to Tier-1 channels.\n\n*Instant Action:* Say **"Restock low stock products"** to restore safety thresholds now.`;
   }
 
   // 13. Automations Status / Operational rules
@@ -360,12 +360,12 @@ export function generateDeterministicInsight(query: string, metrics: CalculatedB
     const auto = metrics.automationsSummary;
     let execList = auto.recentExecutions.map((e) => `• **${e.title}**: *${e.result.toUpperCase()}* - ${e.summary}`).join('\n');
 
-    return `**FlowSeller Automation Center Status:**\n• **Active Operational Rules:** ${auto.activeRules} of ${auto.totalRules} enabled\n• **Pending Client Consent:** ${auto.consentPending} rules\n\n**Recent Automation Executions:**\n${execList || 'No recent executions logged'}\n\n*Safety Standard:* FlowSeller AI enforces client consent before enabling operational automations that modify live marketplace stock.`;
+    return `**Utraj Seller Desk Automation Center Status:**\n• **Active Operational Rules:** ${auto.activeRules} of ${auto.totalRules} enabled\n• **Pending Client Consent:** ${auto.consentPending} rules\n\n**Recent Automation Executions:**\n${execList || 'No recent executions logged'}\n\n*Safety Standard:* Utraj Seller Desk enforces client consent before enabling operational automations that modify live marketplace stock.`;
   }
 
   // 14. Capabilities / Help / What can you do?
   if (q.includes('what can you do') || q.includes('help') || q.includes('capabilities') || q.includes('who are you')) {
-    return `**FlowSeller AI Autonomous Multi-Channel Copilot:**\nI assist "${metrics.storeName}" with real-time operations across Amazon, Flipkart, Meesho, and Shopify:\n\n1. **Catalog & Listings:** Auditing incomplete attributes, validating ASIN/FSN identifiers, and publishing single or bulk listings.\n2. **Inventory Protection:** Safeguarding against overselling with buffer thresholds, stock sync, and low-stock alerts.\n3. **Order Management:** Tracking multi-channel fulfillment, tracking numbers, and reverse logistics.\n4. **Financial Intelligence:** Calculating gross GMV, COGS, platform fee structures, and net margins.\n5. **Sync Diagnostics:** Monitoring SP-API connection states, token renewals, and synchronization health.\n\n*Try asking:*\n• *"Which listings need attention?"*\n• *"Which synchronization jobs failed?"*\n• *"Which products have inconsistent marketplace prices?"*\n• *"What operational tasks require attention?"*`;
+    return `**Utraj Seller Desk Autonomous Multi-Channel Copilot:**\nI assist "${metrics.storeName}" with real-time operations across Amazon, Flipkart, Meesho, and Shopify:\n\n1. **Catalog & Listings:** Auditing incomplete attributes, validating ASIN/FSN identifiers, and publishing single or bulk listings.\n2. **Inventory Protection:** Safeguarding against overselling with buffer thresholds, stock sync, and low-stock alerts.\n3. **Order Management:** Tracking multi-channel fulfillment, tracking numbers, and reverse logistics.\n4. **Financial Intelligence:** Calculating gross GMV, COGS, platform fee structures, and net margins.\n5. **Sync Diagnostics:** Monitoring SP-API connection states, token renewals, and synchronization health.\n\n*Try asking:*\n• *"Which listings need attention?"*\n• *"Which synchronization jobs failed?"*\n• *"Which products have inconsistent marketplace prices?"*\n• *"What operational tasks require attention?"*`;
   }
 
   // 15. Context-Aware Dynamic Overview (Avoids static repeating text)
@@ -387,7 +387,7 @@ export function generateDeterministicInsight(query: string, metrics: CalculatedB
     ? `**Key Store Alerts Right Now:**\n${highlights.join('\n')}\n\n`
     : `**All channel operations are currently running smoothly!**\n\n`;
 
-  return `**FlowSeller AI Copilot - ${metrics.storeName}:**\n${highlightText}• **Gross Sales:** ${metrics.revenue.formattedRevenue} (${metrics.revenue.totalOrders} total orders)\n• **Net Profit:** ₹${metrics.profitAndCosts.estimatedNetProfit.toLocaleString('en-IN')} (${metrics.profitAndCosts.netProfitMarginPct}% margin)\n• **Connected Channels:** ${metrics.marketplaceBreakdown.map((m) => m.marketplace).join(', ')}\n\n*How can I help you today?* You can ask about **listings requiring attention**, **sync diagnostics**, **price discrepancies**, or tell me to **"Restock low inventory"**.`;
+  return `**Utraj Seller Desk Copilot - ${metrics.storeName}:**\n${highlightText}• **Gross Sales:** ${metrics.revenue.formattedRevenue} (${metrics.revenue.totalOrders} total orders)\n• **Net Profit:** ₹${metrics.profitAndCosts.estimatedNetProfit.toLocaleString('en-IN')} (${metrics.profitAndCosts.netProfitMarginPct}% margin)\n• **Connected Channels:** ${metrics.marketplaceBreakdown.map((m) => m.marketplace).join(', ')}\n\n*How can I help you today?* You can ask about **listings requiring attention**, **sync diagnostics**, **price discrepancies**, or tell me to **"Restock low inventory"**.`;
 }
 
 /**

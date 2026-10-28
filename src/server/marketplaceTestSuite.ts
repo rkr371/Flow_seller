@@ -479,7 +479,7 @@ export async function runMarketplaceTestSuite(): Promise<MarketplaceTestSuiteRep
           sku: `${centralProd.sku}-${mktp.substring(0, 3).toUpperCase()}`,
           stock: centralProd.stock,
           images: centralProd.images || [],
-          attributes: { brand: centralProd.brand || 'FlowSeller' },
+          attributes: { brand: centralProd.brand || 'Utraj' },
           status: 'Draft',
         });
         createdListings.push(listing);

@@ -443,7 +443,7 @@ export const AmazonConnectionCard: React.FC = () => {
               <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-[11px]">4</span>
               <p className="font-bold text-gray-900">Encrypted Cloud Sync</p>
               <p className="text-[11px] text-gray-500 leading-relaxed">
-                FlowSeller AI securely stores tokens encrypted with AES-256-GCM. Orders, catalog items, and stock synchronize incrementally with rate-limit backoff.
+                Utraj Seller Desk securely stores tokens encrypted with AES-256-GCM. Orders, catalog items, and stock synchronize incrementally with rate-limit backoff.
               </p>
             </div>
           </div>
@@ -527,7 +527,7 @@ export const AmazonConnectionCard: React.FC = () => {
             <div className="p-3.5 bg-amber-50/80 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-2">
               <p className="font-semibold text-amber-950">Data Preservation Guarantee:</p>
               <p>• Your encrypted Amazon SP-API credentials, client secrets, and refresh tokens will be securely purged from server memory.</p>
-              <p>• <strong>Historical records are preserved:</strong> All previously synchronized Amazon orders, products, and inventory history remain intact in your FlowSeller AI database for continuous accounting and reporting.</p>
+              <p>• <strong>Historical records are preserved:</strong> All previously synchronized Amazon orders, products, and inventory history remain intact in your Utraj Seller Desk database for continuous accounting and reporting.</p>
               <p>• You can reconnect at any time without duplicate records or data loss.</p>
             </div>
 
@@ -625,7 +625,7 @@ export const AmazonConnectionCard: React.FC = () => {
                   <span className="font-bold text-indigo-950">Amazon Appstore 1-Click Authorization</span>
                 </div>
                 <p className="text-gray-600 leading-relaxed">
-                  Generate an official CSRF-protected authorization link for your published or draft Seller Central SP-API App. Clicking will redirect you to Seller Central to review permissions and authorize FlowSeller AI.
+                  Generate an official CSRF-protected authorization link for your published or draft Seller Central SP-API App. Clicking will redirect you to Seller Central to review permissions and authorize Utraj Seller Desk.
                 </p>
 
                 {authUrlData ? (
@@ -668,7 +668,7 @@ export const AmazonConnectionCard: React.FC = () => {
                   <span className="font-bold text-amber-950">Pre-fill Demo Mode Credentials</span>
                 </div>
                 <p className="text-amber-900 leading-relaxed">
-                  Ideal for testing FlowSeller AI's multi-channel dashboard, inventory alerts, and order management before your Amazon Seller Central Developer Profile is fully approved.
+                  Ideal for testing Utraj Seller Desk's multi-channel dashboard, inventory alerts, and order management before your Amazon Seller Central Developer Profile is fully approved.
                 </p>
                 <button
                   type="button"
@@ -692,7 +692,7 @@ export const AmazonConnectionCard: React.FC = () => {
 
             <div className="p-3 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-600 space-y-1">
               <p className="font-semibold text-gray-800">Security Guarantee:</p>
-              <p>• FlowSeller AI never asks for or stores your Amazon password.</p>
+              <p>• Utraj Seller Desk never asks for or stores your Amazon password.</p>
               <p>• Credentials are encrypted using AES-256-GCM and stored only on the backend.</p>
             </div>
 

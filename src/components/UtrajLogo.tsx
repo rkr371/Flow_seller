@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 interface UtrajLogoProps {
   variant?: 'header' | 'full' | 'compact' | 'icon';
@@ -13,6 +13,57 @@ export const UtrajLogo: React.FC<UtrajLogoProps> = ({
   glow = false,
   className = '',
 }) => {
+  const [imgError, setImgError] = useState(false);
+
+  // Renders the Rudrix 3D logo asset or geometric SVG emblem fallback
+  const renderLogoImage = (imgSize: number, customClass = '') => {
+    if (!imgError) {
+      return (
+        <img
+          src="/rudrix-logo.png"
+          alt="Utraj Seller Desk Emblem"
+          style={{ width: imgSize, height: imgSize }}
+          className={`object-contain transition-transform duration-300 ${customClass}`}
+          onError={() => setImgError(true)}
+        />
+      );
+    }
+
+    return (
+      <svg
+        viewBox="0 0 100 100"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        style={{ width: imgSize, height: imgSize }}
+        className={`drop-shadow-[0_2px_4px_rgba(0,0,0,0.3)] ${customClass}`}
+      >
+        <polygon points="50,10 65,38 78,82 22,82 35,42" fill="url(#hdrMtnGrad)" />
+        <path
+          d="M50 10 L44 38 L52 46 L38 68 L50 82"
+          stroke="#00E5FF"
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M50 10 L68 52 L58 58 L78 82"
+          stroke="#FFFFFF"
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+        <polygon points="62,45 82,24 75,54 88,48 70,82" fill="#FF6B35" />
+        <polygon points="26,74 50,92 74,74 65,70 50,81 35,70" fill="#00BCD4" />
+        <defs>
+          <linearGradient id="hdrMtnGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="60%" stopColor="#0284C7" />
+            <stop offset="100%" stopColor="#0047BA" />
+          </linearGradient>
+        </defs>
+      </svg>
+    );
+  };
+
   if (variant === 'icon') {
     return (
       <div
@@ -22,97 +73,29 @@ export const UtrajLogo: React.FC<UtrajLogoProps> = ({
         {glow && (
           <div className="absolute inset-0 rounded-full bg-cyan-400/30 blur-md pointer-events-none animate-pulse" />
         )}
-        <svg
-          viewBox="0 0 100 100"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className="w-full h-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.3)]"
-        >
-          <polygon points="50,10 65,38 78,82 22,82 35,42" fill="url(#hdrMtnGrad)" />
-          <path
-            d="M50 10 L44 38 L52 46 L38 68 L50 82"
-            stroke="#00E5FF"
-            strokeWidth="4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M50 10 L68 52 L58 58 L78 82"
-            stroke="#FFFFFF"
-            strokeWidth="3"
-            strokeLinecap="round"
-          />
-          <polygon points="62,45 82,24 75,54 88,48 70,82" fill="#FF6B35" />
-          <polygon points="26,74 50,92 74,74 65,70 50,81 35,70" fill="#00BCD4" />
-          <defs>
-            <linearGradient id="hdrMtnGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="60%" stopColor="#0284C7" />
-              <stop offset="100%" stopColor="#0047BA" />
-            </linearGradient>
-          </defs>
-        </svg>
+        {renderLogoImage(size, 'drop-shadow-[0_2px_6px_rgba(0,180,255,0.4)]')}
       </div>
     );
   }
 
   if (variant === 'full') {
+    const emblemSize = Math.min(size * 0.7, 180);
     return (
       <div className={`flex flex-col items-center justify-center ${className}`}>
-        {/* Central Geometric 3D Emblem */}
+        {/* Central Geometric 3D Emblem with Rudrix asset */}
         <div
-          style={{ width: size, height: size * 0.7 }}
+          style={{ width: emblemSize, height: emblemSize }}
           className="relative flex items-center justify-center"
         >
           {glow && (
             <div className="absolute inset-0 bg-gradient-to-tr from-cyan-500/20 via-sky-400/30 to-orange-500/20 rounded-full blur-2xl pointer-events-none" />
           )}
-          <svg
-            viewBox="0 0 300 240"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="w-full h-full drop-shadow-[0_8px_24px_rgba(0,180,255,0.35)]"
-          >
-            <defs>
-              <linearGradient id="fullBlueBox" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#38BDF8" />
-                <stop offset="50%" stopColor="#0284C7" />
-                <stop offset="100%" stopColor="#0047BA" />
-              </linearGradient>
-              <linearGradient id="fullArrowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#FF9E44" />
-                <stop offset="100%" stopColor="#FF6B35" />
-              </linearGradient>
-              <linearGradient id="baseFacet" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#00BCD4" />
-                <stop offset="100%" stopColor="#00E5FF" />
-              </linearGradient>
-            </defs>
-            {/* Mountain / Geometric Desk Form */}
-            <polygon points="150,20 195,85 240,200 60,200 105,95" fill="url(#fullBlueBox)" />
-            <path
-              d="M150 20 L132 85 L156 105 L114 165 L150 200"
-              stroke="#00E5FF"
-              strokeWidth="6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M150 20 L204 125 L174 140 L240 200"
-              stroke="#FFFFFF"
-              strokeWidth="5"
-              strokeLinecap="round"
-            />
-            {/* Orange Energy Facet */}
-            <polygon points="186,105 246,55 225,130 264,115 210,200" fill="url(#fullArrowGrad)" />
-            {/* Cyan Base Foundation */}
-            <polygon points="78,180 150,225 222,180 195,170 150,198 105,170" fill="url(#baseFacet)" />
-          </svg>
+          {renderLogoImage(emblemSize, 'drop-shadow-[0_8px_24px_rgba(0,180,255,0.45)]')}
         </div>
 
         {/* Brand Typography */}
-        <div className="w-full mt-2 flex items-center justify-center tracking-[0.25em] font-black text-3xl sm:text-4xl">
-          <span className="font-mono font-extrabold bg-gradient-to-b from-white via-slate-200 to-slate-400 bg-clip-text text-transparent drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+        <div className="w-full mt-3 flex items-center justify-center tracking-[0.25em] font-black text-2xl sm:text-3xl">
+          <span className="font-mono font-extrabold bg-gradient-to-b from-white via-slate-100 to-slate-300 bg-clip-text text-transparent drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
             UTRAJ
           </span>
         </div>
@@ -139,38 +122,12 @@ export const UtrajLogo: React.FC<UtrajLogoProps> = ({
     <div className={`flex items-center gap-2.5 ${className}`}>
       <div
         style={{ width: size, height: size }}
-        className="shrink-0 flex items-center justify-center"
+        className="shrink-0 flex items-center justify-center relative"
       >
-        <svg
-          viewBox="0 0 100 100"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className="w-full h-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.3)]"
-        >
-          <polygon points="50,10 65,38 78,82 22,82 35,42" fill="url(#hdrMtnGrad2)" />
-          <path
-            d="M50 10 L44 38 L52 46 L38 68 L50 82"
-            stroke="#00E5FF"
-            strokeWidth="4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M50 10 L68 52 L58 58 L78 82"
-            stroke="#FFFFFF"
-            strokeWidth="3"
-            strokeLinecap="round"
-          />
-          <polygon points="62,45 82,24 75,54 88,48 70,82" fill="#FF6B35" />
-          <polygon points="26,74 50,92 74,74 65,70 50,81 35,70" fill="#00BCD4" />
-          <defs>
-            <linearGradient id="hdrMtnGrad2" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="60%" stopColor="#0284C7" />
-              <stop offset="100%" stopColor="#0047BA" />
-            </linearGradient>
-          </defs>
-        </svg>
+        {glow && (
+          <div className="absolute inset-0 rounded-full bg-cyan-400/25 blur-sm pointer-events-none" />
+        )}
+        {renderLogoImage(size)}
       </div>
       <div className="flex flex-col text-left">
         <div className="flex items-center gap-1.5 leading-none">

@@ -886,7 +886,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="mt-5 pt-3 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-400">
-            <span>FlowSeller Heuristics Engine</span>
+            <span>Utraj Seller Desk Heuristics Engine</span>
             <span>Live Insights</span>
           </div>
         </div>

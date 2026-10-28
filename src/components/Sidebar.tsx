@@ -109,8 +109,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="flex items-center gap-2.5">
             <UtrajLogo variant="icon" size={28} glow />
             <div>
-              <div className="text-xs font-bold text-slate-900 leading-tight">FlowSeller AI</div>
-              <div className="text-[10px] text-slate-500">UTRAJ Multi-Channel Suite</div>
+              <div className="text-xs font-bold text-slate-900 leading-tight">Utraj Seller Desk</div>
+              <div className="text-[10px] text-slate-500">Multi-Marketplace Operating Desk</div>
             </div>
           </div>
           <button

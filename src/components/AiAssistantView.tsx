@@ -66,7 +66,7 @@ const INITIAL_MESSAGES: ChatMessage[] = [
   {
     id: 'msg-welcome',
     sender: 'assistant',
-    text: `Hello! I am your FlowSeller AI Autonomous Copilot powered by NVIDIA & OpenRouter models.
+    text: `Hello! I am your Utraj Seller Desk Autonomous Copilot powered by NVIDIA & OpenRouter models.
 
 I can both analyze your store and execute real operational work:
 • 🔄 **Amazon SP-API Synchronization:** Pull real-time orders, reconcile catalog items, and verify inventory buffers.
@@ -194,7 +194,7 @@ export const AiAssistantView: React.FC = () => {
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
               <h1 className="text-sm sm:text-lg font-bold tracking-tight text-gray-900 truncate">
-                FlowSeller AI Copilot
+                Utraj Seller Desk Copilot
               </h1>
               <span className="text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>

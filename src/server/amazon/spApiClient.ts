@@ -147,7 +147,7 @@ export class SpApiClient {
         ...options,
         headers: {
           'x-amz-access-token': token,
-          'User-Agent': 'FlowSellerAI/1.0 (Language=TypeScript; Platform=NodeJS)',
+          'User-Agent': 'UtrajSellerDesk/1.0 (Language=TypeScript; Platform=NodeJS)',
           'Content-Type': 'application/json',
           ...(options.headers as Record<string, string> || {}),
         },

@@ -882,7 +882,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
         </div>
 
         <p className="mt-5 text-center text-xs text-gray-500">
-          FlowSeller AI &copy; 2026. Unified Indian E-Commerce Management.
+          Utraj Seller Desk &copy; 2026. Unified Indian E-Commerce Management.
         </p>
       </div>
     </div>
