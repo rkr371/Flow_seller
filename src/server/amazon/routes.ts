@@ -120,58 +120,25 @@ export function validateOAuthState(state: string, expectedUserId?: string): { va
  * GET /api/amazon/auth-url
  * Returns official Amazon Seller Central App consent URL with CSRF state nonce.
  */
-amazonRouter.get('/auth-url', requireAuth, (req: AuthenticatedRequest, res: Response) => {
-  const appId = process.env.AMAZON_APP_ID || 'amzn1.sp.solution.demo-app-id-9812';
-  const state = generateOAuthState(req.user!.userId);
-  // Amazon Seller Central authorization URL
-  const authUrl = `https://sellercentral.amazon.in/apps/authorize/consent?application_id=${encodeURIComponent(
-    appId
-  )}&state=${encodeURIComponent(state)}&version=beta`;
-
-  res.json({ url: authUrl, state });
+amazonRouter.get('/auth-url', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { connectionEngine } = await import('../connections/engine.ts');
+    const { STATE_COOKIE_NAME, STATE_COOKIE_OPTIONS } = await import('../connections/oauthState.ts');
+    const { url, nonce } = await connectionEngine.initiateAuthorization(req.user!.userId, 'amazon');
+    res.cookie(STATE_COOKIE_NAME, nonce, { ...STATE_COOKIE_OPTIONS, maxAge: 10 * 60 * 1000 });
+    res.json({ url });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Amazon OAuth is not configured on the server.' });
+  }
 });
 
 /**
  * GET /api/amazon/oauth/callback
- * Browser redirect endpoint called by Amazon Seller Central after seller approves application.
+ * Legacy callback wrapper delegating to the unified popup callback handler.
  */
 amazonRouter.get('/oauth/callback', async (req, res: Response) => {
-  try {
-    const { spapi_oauth_code, state, selling_partner_id } = req.query as Record<string, string>;
-
-    if (!spapi_oauth_code || !state) {
-      return res.redirect('/?tab=Marketplaces&amazon_error=Missing+OAuth+code+or+state');
-    }
-
-    const validation = validateOAuthState(state);
-    if (!validation.valid || !validation.userId) {
-      return res.redirect('/?tab=Marketplaces&amazon_error=Invalid+or+expired+authorization+state');
-    }
-
-    const clientId = process.env.AMAZON_CLIENT_ID || 'amzn1.application-oa2-client.sp-api-client-id';
-    const clientSecret = process.env.AMAZON_CLIENT_SECRET || 'amzn1.oa2-cs.v1.sp-api-client-secret-key';
-    const region = (process.env.AMAZON_REGION as any) || 'fe';
-
-    const tokenData = await SpApiClient.exchangeAuthCode(
-      spapi_oauth_code,
-      clientId,
-      clientSecret,
-      region
-    );
-
-    await amazonSyncService.connectStore(validation.userId, {
-      sellerId: selling_partner_id || 'AMZ_STORE',
-      marketplaceId: 'A21TJRUUN4KGV',
-      region,
-      clientId,
-      clientSecret,
-      refreshToken: tokenData.refreshToken,
-    });
-
-    res.redirect('/?tab=Marketplaces&amazon_connected=true');
-  } catch (error: any) {
-    res.redirect(`/?tab=Marketplaces&amazon_error=${encodeURIComponent(error.message || 'Authorization exchange failed')}`);
-  }
+  const { handleOAuthPopupCallback } = await import('../connections/routes.ts');
+  await handleOAuthPopupCallback(req, res);
 });
 
 /**

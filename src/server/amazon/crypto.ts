@@ -1,7 +1,12 @@
 import crypto from 'crypto';
 
-// Encryption key derived from environment variable or secret
-const ENCRYPTION_SECRET = process.env.SP_API_ENCRYPTION_KEY || process.env.JWT_SECRET || 'flowseller-sp-api-secure-key-2026';
+// Encryption key derived from environment variable (never hardcoded)
+const globalKeyHolder = globalThis as typeof globalThis & { __flowsellerEphemeralVaultKey?: string };
+const ENCRYPTION_SECRET =
+  process.env['TOKEN_VAULT_KEY'] ||
+  process.env['SP_API_ENCRYPTION_KEY'] ||
+  process.env['JWT_SECRET'] ||
+  (globalKeyHolder.__flowsellerEphemeralVaultKey ??= crypto.randomBytes(32).toString('hex'));
 // Derive 32-byte key for AES-256
 const KEY = crypto.createHash('sha256').update(ENCRYPTION_SECRET).digest();
 

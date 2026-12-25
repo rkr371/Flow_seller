@@ -14,11 +14,16 @@ import { runAiTestSuite } from './ai/testSuite.ts';
 import { runMarketplaceTestSuite } from './marketplaceTestSuite.ts';
 import { validateListingForMarketplace, executeMarketplacePublish, saveUploadedFile } from './listingsService.ts';
 
+import { connectionsRouter } from './connections/routes.ts';
+
 export interface AuthenticatedRequest extends Request {
   user?: TokenPayload;
 }
 
 export const apiRouter = Router();
+
+// Universal Marketplace Connection Engine API
+apiRouter.use('/connections', connectionsRouter);
 
 // Middleware: Authenticate Request via Bearer Token
 export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
@@ -1262,99 +1267,27 @@ apiRouter.get('/marketplaces/:code/requirements', requireAuth, async (req: Authe
   res.json(reqData);
 });
 
-// GET /api/marketplace/shopify/auth (Initiate Shopify OAuth 2.0 Flow: Module 3)
+// GET /api/marketplace/shopify/auth (Legacy wrapper — delegates to Universal Connection Engine)
 apiRouter.get('/marketplace/shopify/auth', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const shop = (req.query.shop as string || '').toLowerCase().trim();
     if (!shop) {
       return res.status(400).json({ error: 'Shop domain query parameter (?shop=...) is required.' });
     }
-
-    // Validate shop domain format
-    const shopRegex = /^[a-zA-Z0-9][a-zA-Z0-9\-]*\.myshopify\.com$/;
-    const cleanShop = shop.includes('.myshopify.com') ? shop : `${shop}.myshopify.com`;
-    if (!shopRegex.test(cleanShop)) {
-      return res.status(400).json({ error: 'Invalid Shopify domain format. Expected: your-store.myshopify.com' });
-    }
-
-    const state = crypto.randomBytes(16).toString('hex');
-    oauthStateCache.set(state, { userId: req.user!.userId, shop: cleanShop, createdAt: Date.now() });
-
-    const clientId = process.env.SHOPIFY_API_KEY || 'flowseller_shopify_client_demo';
-    const scopes = 'read_products,write_products,read_orders,write_orders,read_inventory,write_inventory';
-    const redirectUri = `${req.protocol}://${req.get('host')}/api/marketplace/shopify/callback`;
-
-    const authUrl = `https://${cleanShop}/admin/oauth/authorize?client_id=${clientId}&scope=${scopes}&redirect_uri=${encodeURIComponent(
-      redirectUri
-    )}&state=${state}`;
-
-    res.json({
-      authUrl,
-      state,
-      shop: cleanShop,
-      redirectUri,
-    });
+    const { connectionEngine } = await import('./connections/engine.ts');
+    const { STATE_COOKIE_NAME, STATE_COOKIE_OPTIONS, getOAuthRedirectUri } = await import('./connections/oauthState.ts');
+    const { url, nonce } = await connectionEngine.initiateAuthorization(req.user!.userId, 'shopify', { shop });
+    res.cookie(STATE_COOKIE_NAME, nonce, { ...STATE_COOKIE_OPTIONS, maxAge: 10 * 60 * 1000 });
+    res.json({ authUrl: url, url, shop, redirectUri: getOAuthRedirectUri('/auth/callback') });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Failed to initiate Shopify OAuth' });
+    res.status(400).json({ error: error.message || 'Failed to initiate Shopify OAuth' });
   }
 });
 
-// GET /api/marketplace/shopify/callback (Shopify OAuth 2.0 Callback & Code Exchange)
+// GET /api/marketplace/shopify/callback (Legacy wrapper — redirects to unified popup callback handler)
 apiRouter.get('/marketplace/shopify/callback', async (req: Request, res: Response) => {
-  try {
-    const { code, shop, state } = req.query as { code?: string; shop?: string; state?: string };
-
-    if (!state || !oauthStateCache.has(state)) {
-      return res.status(400).send(`
-        <!DOCTYPE html>
-        <html>
-          <body style="font-family: sans-serif; text-align: center; padding: 40px;">
-            <h2 style="color: #e11d48;">OAuth Error: Invalid or Expired State Parameter</h2>
-            <p>The authorization attempt timed out or was invalid. Please return to Utraj Seller Desk and try again.</p>
-            <a href="/#/marketplaces/shopify" style="color: #4f46e5; font-weight: bold;">Return to Utraj Seller Desk</a>
-          </body>
-        </html>
-      `);
-    }
-
-    const stateRecord = oauthStateCache.get(state)!;
-    oauthStateCache.delete(state);
-
-    const cleanShop = (shop || stateRecord.shop).toLowerCase();
-
-    // Securely update connection status in storage
-    const updated = await storage.updateMarketplaceConnection(stateRecord.userId, 'shopify', {
-      status: 'Connected',
-      accountName: cleanShop,
-      isDemoMode: false,
-      credentialsRef: `vault:shopify_${cleanShop}_${Date.now()}`,
-      permissions: ['read_products', 'write_products', 'read_orders', 'write_orders', 'read_inventory', 'write_inventory'],
-      lastSync: 'Just now',
-      lastSyncAt: new Date().toISOString(),
-      lastSyncStatus: 'success',
-    });
-
-    storage.addMarketplaceLog(stateRecord.userId, {
-      marketplace: 'shopify',
-      type: 'sync',
-      description: `Official Shopify OAuth authorization succeeded for store "${cleanShop}". Offline token generated and secured in backend vault.`,
-      status: 'success',
-      details: { shop: cleanShop, scopes: updated.permissions },
-    });
-
-    res.redirect(`/#/marketplaces/shopify?oauth=success&shop=${encodeURIComponent(cleanShop)}`);
-  } catch (error: any) {
-    res.status(500).send(`
-      <!DOCTYPE html>
-      <html>
-        <body style="font-family: sans-serif; text-align: center; padding: 40px;">
-          <h2 style="color: #e11d48;">Shopify Authorization Failed</h2>
-          <p>${error.message || 'An unexpected error occurred during authorization.'}</p>
-          <a href="/#/marketplaces/shopify" style="color: #4f46e5; font-weight: bold;">Return to Utraj Seller Desk</a>
-        </body>
-      </html>
-    `);
-  }
+  const { handleOAuthPopupCallback } = await import('./connections/routes.ts');
+  await handleOAuthPopupCallback(req, res);
 });
 
 // POST /api/marketplace/shopify/manual-token (Connect via Shopify Custom App Admin API Token)

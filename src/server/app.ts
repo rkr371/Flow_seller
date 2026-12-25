@@ -1,5 +1,8 @@
 import express from 'express';
+import cookieParser from 'cookie-parser';
 import { apiRouter } from './routes.ts';
+import { handleOAuthPopupCallback } from './connections/routes.ts';
+import { getExpectedOrigin } from './connections/oauthState.ts';
 
 import path from 'path';
 import fs from 'fs';
@@ -14,8 +17,12 @@ if (!fs.existsSync(uploadsDir)) {
 
 export const app = express();
 
+// Trust Nginx reverse proxy so X-Forwarded-Proto: https enables Secure cookies
+app.set('trust proxy', 1);
+
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+app.use(cookieParser());
 
 // Serve public assets (logos, videos, static media)
 const publicDir = path.resolve(__dirname, '../../public');
@@ -24,11 +31,17 @@ app.use(express.static(publicDir));
 // Serve hosted product images
 app.use('/uploads', express.static(uploadsDir));
 
-// Security headers & basic CORS for safety
+// Security headers & origin-checked CORS
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+  const requestOrigin = req.headers.origin;
+  const expectedOrigin = getExpectedOrigin();
+  if (requestOrigin && requestOrigin === expectedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', requestOrigin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
@@ -39,7 +52,11 @@ app.use((req, res, next) => {
   next();
 });
 
+// Unified OAuth 2.0 Popup Callback Routes (with and without trailing slash)
+app.get(['/auth/callback', '/auth/callback/'], handleOAuthPopupCallback);
+
 // Mount REST API endpoints
 app.use('/api', apiRouter);
 
 export default app;
+
