@@ -248,6 +248,193 @@ export async function getCurrentUser(): Promise<{
   }
 }
 
+// ----------------------------------------
+// Supabase Auth API (Google/Gmail OAuth & Email Verification)
+// ----------------------------------------
+export interface SupabaseAuthStatus {
+  configured: boolean;
+  missing: string[];
+  callbackUrl: string;
+}
+
+export class SupabaseAuthError extends Error {
+  public code?: string;
+  public email?: string;
+  constructor(message: string, code?: string, email?: string) {
+    super(message);
+    this.name = 'SupabaseAuthError';
+    this.code = code;
+    this.email = email;
+  }
+}
+
+async function supabaseRequest<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch(endpoint, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers as Record<string, string> || {}),
+    },
+  });
+
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('text/html')) {
+    throw new SupabaseAuthError('Authentication server is currently unavailable.');
+  }
+
+  let data: any = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    throw new SupabaseAuthError(
+      data?.error || `HTTP ${response.status}: ${response.statusText}`,
+      data?.code,
+      data?.email
+    );
+  }
+
+  return data as T;
+}
+
+export async function getSupabaseAuthStatus(): Promise<SupabaseAuthStatus> {
+  try {
+    return await supabaseRequest<SupabaseAuthStatus>('/api/auth/supabase/status');
+  } catch {
+    return { configured: false, missing: ['SUPABASE_URL', 'SUPABASE_ANON_KEY'], callbackUrl: '' };
+  }
+}
+
+export async function getSupabaseGoogleOAuthUrl(): Promise<{ url: string }> {
+  return supabaseRequest<{ url: string }>('/api/auth/supabase/google-url', {
+    method: 'GET',
+    credentials: 'same-origin',
+  });
+}
+
+export async function redeemSupabaseAuthTicket(ticket: string): Promise<{
+  success: boolean;
+  token: string;
+  user: { id: string; email: string; name: string; emailVerified: boolean; authProvider: string };
+  sellerProfile: SellerProfile;
+}> {
+  const res = await supabaseRequest<{
+    success: boolean;
+    token: string;
+    user: { id: string; email: string; name: string; emailVerified: boolean; authProvider: string };
+    sellerProfile: SellerProfile;
+  }>('/api/auth/supabase/redeem', {
+    method: 'POST',
+    credentials: 'same-origin',
+    body: JSON.stringify({ ticket }),
+  });
+  setAuthToken(res.token);
+  return res;
+}
+
+export async function supabaseRegisterUser(params: {
+  name: string;
+  storeName?: string;
+  email: string;
+  password: string;
+  confirmPassword?: string;
+}): Promise<{
+  success: boolean;
+  requiresVerification: boolean;
+  email: string;
+  message: string;
+  token?: string;
+  user?: { id: string; email: string; name: string };
+  sellerProfile?: SellerProfile;
+}> {
+  const res = await supabaseRequest<{
+    success: boolean;
+    requiresVerification: boolean;
+    email: string;
+    message: string;
+    token?: string;
+    user?: { id: string; email: string; name: string };
+    sellerProfile?: SellerProfile;
+  }>('/api/auth/supabase/register', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  if (res.token) {
+    setAuthToken(res.token);
+  }
+  return res;
+}
+
+export async function supabaseVerifyEmailOtp(params: {
+  email: string;
+  token: string;
+}): Promise<{
+  success: boolean;
+  message: string;
+  token: string;
+  user: { id: string; email: string; name: string };
+  sellerProfile: SellerProfile;
+}> {
+  const res = await supabaseRequest<{
+    success: boolean;
+    message: string;
+    token: string;
+    user: { id: string; email: string; name: string };
+    sellerProfile: SellerProfile;
+  }>('/api/auth/supabase/verify-otp', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  setAuthToken(res.token);
+  return res;
+}
+
+export async function supabaseResendVerification(email: string): Promise<{
+  success: boolean;
+  message: string;
+}> {
+  return supabaseRequest<{ success: boolean; message: string }>(
+    '/api/auth/supabase/resend-verification',
+    {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }
+  );
+}
+
+export async function supabaseLoginUser(email: string, password: string): Promise<{
+  success: boolean;
+  token: string;
+  user: { id: string; email: string; name: string };
+  sellerProfile: SellerProfile;
+}> {
+  const res = await supabaseRequest<{
+    success: boolean;
+    token: string;
+    user: { id: string; email: string; name: string };
+    sellerProfile: SellerProfile;
+  }>('/api/auth/supabase/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+  setAuthToken(res.token);
+  return res;
+}
+
+export async function supabaseRequestPasswordReset(email: string): Promise<{
+  success: boolean;
+  message: string;
+}> {
+  return supabaseRequest<{ success: boolean; message: string }>('/api/auth/supabase/recover', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+
 export async function updateUserProfileApi(
   profile: Partial<SellerProfile>
 ): Promise<SellerProfile> {

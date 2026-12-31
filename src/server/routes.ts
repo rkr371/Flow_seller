@@ -15,6 +15,7 @@ import { runMarketplaceTestSuite } from './marketplaceTestSuite.ts';
 import { validateListingForMarketplace, executeMarketplacePublish, saveUploadedFile } from './listingsService.ts';
 
 import { connectionsRouter } from './connections/routes.ts';
+import { supabaseAuthRouter } from './supabaseAuth.ts';
 
 export interface AuthenticatedRequest extends Request {
   user?: TokenPayload;
@@ -24,6 +25,9 @@ export const apiRouter = Router();
 
 // Universal Marketplace Connection Engine API
 apiRouter.use('/connections', connectionsRouter);
+
+// Supabase Auth Proxy (Google/Gmail OAuth & email verification)
+apiRouter.use('/auth/supabase', supabaseAuthRouter);
 
 // Middleware: Authenticate Request via Bearer Token
 export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {

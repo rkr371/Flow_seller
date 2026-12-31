@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
-  Store,
   ShieldCheck,
   ArrowRight,
   CheckCircle2,
@@ -14,17 +13,52 @@ import {
   ShoppingBag,
   Eye,
   EyeOff,
-  Zap,
   TrendingUp,
   Layers,
   KeyRound,
   ArrowLeft,
-  Sparkles,
   Play,
+  MailCheck,
+  RefreshCw,
 } from 'lucide-react';
-import { loginUser, registerUser, forgotPasswordUser } from '../services/api';
+import {
+  loginUser,
+  registerUser,
+  forgotPasswordUser,
+  getSupabaseAuthStatus,
+  getSupabaseGoogleOAuthUrl,
+  redeemSupabaseAuthTicket,
+  supabaseRegisterUser,
+  supabaseVerifyEmailOtp,
+  supabaseResendVerification,
+  supabaseLoginUser,
+  supabaseRequestPasswordReset,
+  SupabaseAuthError,
+  SupabaseAuthStatus,
+} from '../services/api';
 import { SellerProfile } from '../types';
 import { UtrajLogo } from './UtrajLogo';
+
+const GoogleIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fill="#4285F4"
+      d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.83z"
+    />
+    <path
+      fill="#34A853"
+      d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.27v3.11A12 12 0 0 0 12 24z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M5.28 14.3a7.2 7.2 0 0 1 0-4.6V6.59H1.27a12 12 0 0 0 0 10.82l4.01-3.11z"
+    />
+    <path
+      fill="#EA4335"
+      d="M12 4.75c1.76 0 3.34.6 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.59l4.01 3.11C6.23 6.86 8.88 4.75 12 4.75z"
+    />
+  </svg>
+);
 
 interface LoginPageProps {
   onLogin: (profile: SellerProfile) => void;
@@ -32,7 +66,16 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) => {
-  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'verify' | 'forgot'>('login');
+
+  // Supabase Auth state
+  const [supabaseStatus, setSupabaseStatus] = useState<SupabaseAuthStatus | null>(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [verifyEmail, setVerifyEmail] = useState('');
+  const [verifyCode, setVerifyCode] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const popupRef = useRef<Window | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
 
   // Login form state
   const [loginEmail, setLoginEmail] = useState('');
@@ -61,13 +104,131 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const handleSwitchMode = (mode: 'login' | 'register' | 'forgot') => {
+  const supabaseReady = Boolean(supabaseStatus?.configured);
+
+  useEffect(() => {
+    let active = true;
+    getSupabaseAuthStatus().then((status) => {
+      if (active) setSupabaseStatus(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setTimeout(() => setResendCooldown((prev) => prev - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
+
+  const stopPopupPolling = () => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    const handleMessage = async (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (popupRef.current && event.source !== popupRef.current) return;
+
+      const data = event.data;
+      if (!data || data.type !== 'SUPABASE_AUTH_RESULT') return;
+
+      stopPopupPolling();
+      popupRef.current = null;
+
+      if (!data.ok || !data.ticket) {
+        setGoogleLoading(false);
+        setErrorMessage(data.error || 'Google sign-in was not completed. Please try again.');
+        return;
+      }
+
+      try {
+        const session = await redeemSupabaseAuthTicket(data.ticket);
+        setGoogleLoading(false);
+        setSuccessMessage('Signed in successfully! Opening your dashboard...');
+        if (session?.sellerProfile) {
+          onLogin(session.sellerProfile);
+        }
+      } catch (err: any) {
+        setGoogleLoading(false);
+        setErrorMessage(err?.message || 'Unable to complete sign-in session. Please try again.');
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      stopPopupPolling();
+    };
+  }, [onLogin]);
+
+  const handleSwitchMode = (mode: 'login' | 'register' | 'verify' | 'forgot') => {
     setAuthMode(mode);
     setErrorMessage(null);
     setSuccessMessage(null);
   };
 
+  const handleGoogleSignIn = async () => {
+    setErrorMessage(null);
+    setSuccessMessage(null);
 
+    if (!supabaseReady) {
+      setErrorMessage(
+        'Google / Gmail sign-in requires Supabase setup. Add SUPABASE_URL and SUPABASE_ANON_KEY in Settings > Secrets, then reload.'
+      );
+      return;
+    }
+
+    // Open popup synchronously inside the click gesture so browsers don't block it
+    const width = 520;
+    const height = 680;
+    const left = window.screenX + Math.max(0, (window.outerWidth - width) / 2);
+    const top = window.screenY + Math.max(0, (window.outerHeight - height) / 2);
+    const popup = window.open(
+      'about:blank',
+      'utraj_supabase_google',
+      `width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,status=no`
+    );
+
+    if (!popup) {
+      setErrorMessage('Popup was blocked by your browser. Please allow popups for this site and try again.');
+      return;
+    }
+
+    popupRef.current = popup;
+    setGoogleLoading(true);
+
+    try {
+      const { url } = await getSupabaseGoogleOAuthUrl();
+      if (!url) {
+        throw new Error('Could not start Google sign-in.');
+      }
+      popup.location.href = url;
+
+      stopPopupPolling();
+      pollTimerRef.current = window.setInterval(() => {
+        if (!popupRef.current || popupRef.current.closed) {
+          stopPopupPolling();
+          popupRef.current = null;
+          setGoogleLoading(false);
+        }
+      }, 600);
+    } catch (err: any) {
+      stopPopupPolling();
+      try {
+        popup.close();
+      } catch {
+        // ignore
+      }
+      popupRef.current = null;
+      setGoogleLoading(false);
+      setErrorMessage(err?.message || 'Unable to start Google sign-in.');
+    }
+  };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,17 +248,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
     setLoading(true);
 
     try {
-      const response = await loginUser(trimmedEmail, loginPassword);
+      const response = supabaseReady
+        ? await supabaseLoginUser(trimmedEmail, loginPassword)
+        : await loginUser(trimmedEmail, loginPassword);
+
       if (response && response.sellerProfile) {
         onLogin(response.sellerProfile);
       } else {
         throw new Error('Authentication succeeded but seller profile was not received.');
       }
     } catch (err: any) {
-      // Clean, secure error message displayed in UI without polluting console with uncaught error telemetry
-      setErrorMessage(
-        err.message || 'Invalid email or password. Please verify your credentials and try again.'
-      );
+      if (err instanceof SupabaseAuthError && err.code === 'EMAIL_NOT_VERIFIED') {
+        setVerifyEmail(err.email || trimmedEmail);
+        setVerifyCode('');
+        setAuthMode('verify');
+        setErrorMessage('Your Gmail/email address is not verified yet. Enter the code from your inbox or resend the verification email.');
+      } else {
+        setErrorMessage(
+          err.message || 'Invalid email or password. Please verify your credentials and try again.'
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -112,7 +282,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
     const trimmedEmail = regEmail.trim();
     const trimmedStore = regStoreName.trim();
 
-    // Client-side validations
     if (!trimmedName) {
       setErrorMessage('Please enter your full name.');
       return;
@@ -124,7 +293,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(trimmedEmail)) {
-      setErrorMessage('Please enter a valid email address (e.g. seller@domain.com).');
+      setErrorMessage('Please enter a valid email address (e.g. seller@gmail.com).');
       return;
     }
 
@@ -146,6 +315,31 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
     setLoading(true);
 
     try {
+      if (supabaseReady) {
+        const response = await supabaseRegisterUser({
+          name: trimmedName,
+          email: trimmedEmail,
+          password: regPassword,
+          confirmPassword: regConfirmPassword,
+          storeName: trimmedStore || undefined,
+        });
+
+        setRegPassword('');
+        setRegConfirmPassword('');
+
+        if (!response.requiresVerification && response.sellerProfile) {
+          onLogin(response.sellerProfile);
+          return;
+        }
+
+        setVerifyEmail(response.email || trimmedEmail);
+        setVerifyCode('');
+        setResendCooldown(30);
+        setSuccessMessage(response.message);
+        setAuthMode('verify');
+        return;
+      }
+
       const response = await registerUser({
         name: trimmedName,
         email: trimmedEmail,
@@ -172,6 +366,55 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
     }
   };
 
+  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    const trimmedEmail = verifyEmail.trim();
+    const trimmedCode = verifyCode.trim();
+    if (!trimmedEmail) {
+      setErrorMessage('Email address is missing. Please go back and sign up again.');
+      return;
+    }
+    if (!trimmedCode) {
+      setErrorMessage('Please enter the verification code sent to your Gmail/email inbox.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await supabaseVerifyEmailOtp({
+        email: trimmedEmail,
+        token: trimmedCode,
+      });
+      setSuccessMessage(response.message || 'Email verified! Opening your dashboard...');
+      if (response.sellerProfile) {
+        onLogin(response.sellerProfile);
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Invalid or expired verification code. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (resendCooldown > 0 || !verifyEmail.trim()) return;
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setLoading(true);
+    try {
+      const res = await supabaseResendVerification(verifyEmail.trim());
+      setResendCooldown(30);
+      setSuccessMessage(res.message);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to resend verification email right now.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
@@ -186,6 +429,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(trimmedEmail)) {
       setErrorMessage('Please enter a valid email address.');
+      return;
+    }
+
+    if (supabaseReady) {
+      setLoading(true);
+      try {
+        const res = await supabaseRequestPasswordReset(trimmedEmail);
+        setSuccessMessage(res.message);
+      } catch (err: any) {
+        setErrorMessage(err?.message || 'Unable to send reset email. Please try again.');
+      } finally {
+        setLoading(false);
+      }
       return;
     }
 
@@ -396,7 +652,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
               <div className="mb-4 p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5 text-xs text-rose-800 animate-in fade-in">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 <div className="flex-1">
-                  <p className="font-semibold text-rose-900">Authentication Error</p>
+                  <p className="font-semibold text-rose-900">Authentication Notice</p>
+                  <p className="mt-0.5 leading-relaxed">{errorMessage}</p>
                 </div>
               </div>
             )}
@@ -407,8 +664,42 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
                 <div className="mb-4">
                   <h2 className="text-base sm:text-lg font-bold text-gray-900">Sign in to your seller dashboard</h2>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Enter your email and password to access multi-channel sales.
+                    Continue with your verified Gmail account or email and password.
                   </p>
+                </div>
+
+                {/* Google / Gmail Sign-In via Supabase */}
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={googleLoading || loading}
+                  className="w-full min-h-[44px] flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 active:bg-gray-100 text-sm font-semibold text-gray-800 shadow-xs transition-all cursor-pointer disabled:opacity-60"
+                >
+                  {googleLoading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                      <span>Waiting for Google verification...</span>
+                    </>
+                  ) : (
+                    <>
+                      <GoogleIcon className="w-4 h-4 shrink-0" />
+                      <span>Continue with Google / Gmail</span>
+                    </>
+                  )}
+                </button>
+                {supabaseStatus && !supabaseStatus.configured && (
+                  <p className="mt-1.5 text-[11px] text-amber-700 text-center">
+                    Supabase Google Sign-In awaits <span className="font-mono font-semibold">SUPABASE_URL</span> &amp; <span className="font-mono font-semibold">SUPABASE_ANON_KEY</span> in Settings &gt; Secrets.
+                  </p>
+                )}
+
+                <div className="relative my-4">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-gray-200" />
+                  </div>
+                  <div className="relative flex justify-center text-[11px] uppercase tracking-wider">
+                    <span className="bg-white px-2.5 text-gray-400 font-semibold">Or sign in with email</span>
+                  </div>
                 </div>
 
                 <form className="space-y-4" onSubmit={handleLoginSubmit}>
@@ -544,8 +835,42 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
                 <div className="mb-4">
                   <h2 className="text-base sm:text-lg font-bold text-gray-900">Create new seller account</h2>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Connect Amazon, Flipkart, Meesho & Shopify in one dashboard.
+                    Sign up instantly with Google or verify your Gmail address.
                   </p>
+                </div>
+
+                {/* Google / Gmail Quick Registration via Supabase */}
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={googleLoading || loading}
+                  className="w-full min-h-[44px] flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 active:bg-gray-100 text-sm font-semibold text-gray-800 shadow-xs transition-all cursor-pointer disabled:opacity-60"
+                >
+                  {googleLoading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                      <span>Waiting for Google verification...</span>
+                    </>
+                  ) : (
+                    <>
+                      <GoogleIcon className="w-4 h-4 shrink-0" />
+                      <span>Register with Google / Gmail</span>
+                    </>
+                  )}
+                </button>
+                {supabaseStatus && !supabaseStatus.configured && (
+                  <p className="mt-1.5 text-[11px] text-amber-700 text-center">
+                    Add <span className="font-mono font-semibold">SUPABASE_URL</span> &amp; <span className="font-mono font-semibold">SUPABASE_ANON_KEY</span> in Settings &gt; Secrets to enable Gmail verification.
+                  </p>
+                )}
+
+                <div className="relative my-4">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-gray-200" />
+                  </div>
+                  <div className="relative flex justify-center text-[11px] uppercase tracking-wider">
+                    <span className="bg-white px-2.5 text-gray-400 font-semibold">Or register with email</span>
+                  </div>
                 </div>
 
                 <form className="space-y-3.5" onSubmit={handleRegisterSubmit}>
@@ -725,6 +1050,83 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
                   </p>
                 </div>
               </div>
+            ) : authMode === 'verify' ? (
+              /* -------------------- GMAIL / EMAIL VERIFICATION -------------------- */
+              <div>
+                <div className="mb-5 text-center">
+                  <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto mb-3 border border-indigo-100">
+                    <MailCheck className="w-6 h-6" />
+                  </div>
+                  <h2 className="text-base sm:text-lg font-bold text-gray-900">Verify your Gmail / email</h2>
+                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+                    We sent a verification link and code to{' '}
+                    <span className="font-semibold text-gray-800">{verifyEmail || 'your email'}</span>.
+                    Click the link in your inbox or enter the code below.
+                  </p>
+                </div>
+
+                <form className="space-y-4" onSubmit={handleVerifyOtpSubmit}>
+                  <div>
+                    <label htmlFor="verify-code" className="block text-xs font-semibold text-gray-700">
+                      Verification Code
+                    </label>
+                    <input
+                      id="verify-code"
+                      name="code"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      required
+                      disabled={loading}
+                      value={verifyCode}
+                      onChange={(e) => setVerifyCode(e.target.value)}
+                      className="mt-1.5 w-full px-4 py-2.5 border border-gray-300 rounded-xl text-center text-lg tracking-[0.35em] font-mono font-bold text-gray-900 placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:opacity-60"
+                      placeholder="123456"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full min-h-[44px] flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all shadow-md cursor-pointer disabled:opacity-60"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Verifying code...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Verify &amp; Open Dashboard</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                <div className="mt-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={handleResendVerification}
+                    disabled={loading || resendCooldown > 0}
+                    className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 hover:text-indigo-800 disabled:text-gray-400 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>
+                      {resendCooldown > 0
+                        ? `Resend email in ${resendCooldown}s`
+                        : 'Resend verification email'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchMode('login')}
+                    className="font-semibold text-gray-600 hover:text-gray-900 cursor-pointer"
+                  >
+                    Back to Sign In
+                  </button>
+                </div>
+              </div>
             ) : authMode === 'forgot' ? (
               /* -------------------- FORGOT / RESET PASSWORD FORM -------------------- */
               <div>
@@ -741,7 +1143,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
                     <h2 className="text-base sm:text-lg font-bold text-gray-900">Reset your password</h2>
                   </div>
                   <p className="text-xs text-gray-500">
-                    Enter your registered email address and set a new secure password.
+                    {supabaseReady
+                      ? 'Enter your registered email and we will send you a secure reset link.'
+                      : 'Enter your registered email address and set a new secure password.'}
                   </p>
                 </div>
 
@@ -770,69 +1174,73 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
                     </div>
                   </div>
 
-                  {/* New Password */}
-                  <div>
-                    <label htmlFor="forgot-new-password" className="block text-xs font-semibold text-gray-700">
-                      New Password (min. 8 characters) <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="mt-1.5 relative">
-                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                        <Lock className="w-4 h-4" />
+                  {!supabaseReady && (
+                    <>
+                      {/* New Password */}
+                      <div>
+                        <label htmlFor="forgot-new-password" className="block text-xs font-semibold text-gray-700">
+                          New Password (min. 8 characters) <span className="text-rose-500">*</span>
+                        </label>
+                        <div className="mt-1.5 relative">
+                          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+                            <Lock className="w-4 h-4" />
+                          </div>
+                          <input
+                            id="forgot-new-password"
+                            name="newPassword"
+                            type={showForgotNewPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            required
+                            disabled={loading}
+                            value={forgotNewPassword}
+                            onChange={(e) => setForgotNewPassword(e.target.value)}
+                            className="w-full pl-9 pr-10 py-2.5 sm:py-2 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:opacity-60 transition-colors"
+                            placeholder="••••••••"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowForgotNewPassword(!showForgotNewPassword)}
+                            className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 cursor-pointer"
+                            aria-label={showForgotNewPassword ? 'Hide password' : 'Show password'}
+                          >
+                            {showForgotNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
                       </div>
-                      <input
-                        id="forgot-new-password"
-                        name="newPassword"
-                        type={showForgotNewPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        required
-                        disabled={loading}
-                        value={forgotNewPassword}
-                        onChange={(e) => setForgotNewPassword(e.target.value)}
-                        className="w-full pl-9 pr-10 py-2.5 sm:py-2 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:opacity-60 transition-colors"
-                        placeholder="••••••••"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowForgotNewPassword(!showForgotNewPassword)}
-                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 cursor-pointer"
-                        aria-label={showForgotNewPassword ? 'Hide password' : 'Show password'}
-                      >
-                        {showForgotNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
 
-                  {/* Confirm New Password */}
-                  <div>
-                    <label htmlFor="forgot-confirm-password" className="block text-xs font-semibold text-gray-700">
-                      Confirm New Password <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="mt-1.5 relative">
-                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                        <Lock className="w-4 h-4" />
+                      {/* Confirm New Password */}
+                      <div>
+                        <label htmlFor="forgot-confirm-password" className="block text-xs font-semibold text-gray-700">
+                          Confirm New Password <span className="text-rose-500">*</span>
+                        </label>
+                        <div className="mt-1.5 relative">
+                          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+                            <Lock className="w-4 h-4" />
+                          </div>
+                          <input
+                            id="forgot-confirm-password"
+                            name="confirmPassword"
+                            type={showForgotConfirmPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            required
+                            disabled={loading}
+                            value={forgotConfirmPassword}
+                            onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                            className="w-full pl-9 pr-10 py-2.5 sm:py-2 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:opacity-60 transition-colors"
+                            placeholder="••••••••"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowForgotConfirmPassword(!showForgotConfirmPassword)}
+                            className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 cursor-pointer"
+                            aria-label={showForgotConfirmPassword ? 'Hide password' : 'Show password'}
+                          >
+                            {showForgotConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
                       </div>
-                      <input
-                        id="forgot-confirm-password"
-                        name="confirmPassword"
-                        type={showForgotConfirmPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        required
-                        disabled={loading}
-                        value={forgotConfirmPassword}
-                        onChange={(e) => setForgotConfirmPassword(e.target.value)}
-                        className="w-full pl-9 pr-10 py-2.5 sm:py-2 border border-gray-300 rounded-xl text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:opacity-60 transition-colors"
-                        placeholder="••••••••"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowForgotConfirmPassword(!showForgotConfirmPassword)}
-                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 cursor-pointer"
-                        aria-label={showForgotConfirmPassword ? 'Hide password' : 'Show password'}
-                      >
-                        {showForgotConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
+                    </>
+                  )}
 
                   {/* Submit Button */}
                   <div className="pt-2">
@@ -844,11 +1252,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
                       {loading ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Updating password...</span>
+                          <span>{supabaseReady ? 'Sending reset link...' : 'Updating password...'}</span>
                         </>
                       ) : (
                         <>
-                          <span>Save New Password & Sign In</span>
+                          <span>{supabaseReady ? 'Send Password Reset Email' : 'Save New Password & Sign In'}</span>
                           <ArrowRight className="w-4 h-4" />
                         </>
                       )}
@@ -875,7 +1283,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onReplayIntro }) 
             <div className="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-400">
               <span className="flex items-center gap-1">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                PBKDF2 Secured
+                {supabaseReady ? 'Supabase Verified Auth' : 'PBKDF2 Secured'}
               </span>
               <span>Amazon • Flipkart • Meesho • Shopify</span>
             </div>

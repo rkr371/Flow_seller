@@ -15,16 +15,22 @@ export function hashPassword(password: string): string {
 
 export function verifyPassword(password: string, storedHash: string): boolean {
   if (!storedHash || !storedHash.includes(':')) {
-    // Fallback if legacy demo password
-    return password === storedHash;
+    return false;
   }
   const [salt, originalHash] = storedHash.split(':');
+  if (!salt || !originalHash) return false;
   const testHash = crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex');
-  return testHash === originalHash;
+  const expectedBuf = Buffer.from(originalHash, 'utf8');
+  const actualBuf = Buffer.from(testHash, 'utf8');
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
 }
 
-// Lightweight stateless HMAC-SHA256 signed tokens
-const JWT_SECRET = process.env.JWT_SECRET || 'flowseller-ai-secure-secret-key-2026';
+// Lightweight stateless HMAC-SHA256 signed tokens (never use a hardcoded fallback secret)
+const globalAuth = globalThis as typeof globalThis & { __utrajEphemeralJwtSecret?: string };
+const JWT_SECRET =
+  process.env.JWT_SECRET ||
+  (globalAuth.__utrajEphemeralJwtSecret ??= crypto.randomBytes(32).toString('hex'));
 
 export function createToken(payload: TokenPayload): string {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');

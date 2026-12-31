@@ -3,6 +3,7 @@ import cookieParser from 'cookie-parser';
 import { apiRouter } from './routes.ts';
 import { handleOAuthPopupCallback } from './connections/routes.ts';
 import { getExpectedOrigin } from './connections/oauthState.ts';
+import { handleSupabaseCallback } from './supabaseAuth.ts';
 
 import path from 'path';
 import fs from 'fs';
@@ -54,6 +55,7 @@ app.use((req, res, next) => {
 
 // Unified OAuth 2.0 Popup Callback Routes (with and without trailing slash)
 app.get(['/auth/callback', '/auth/callback/'], handleOAuthPopupCallback);
+app.get(['/auth/supabase-callback', '/auth/supabase-callback/'], handleSupabaseCallback);
 
 // Mount REST API endpoints
 app.use('/api', apiRouter);
