@@ -3,6 +3,8 @@ import { Router, Request, Response } from 'express';
 import { storage } from './storage.ts';
 import { createToken, hashPassword } from './auth.ts';
 import { getAppUrl, getExpectedOrigin, isAllowedOrigin } from './connections/oauthState.ts';
+import { getMongoDb } from './db/mongodb.ts';
+import { COLLECTIONS } from './db/mongoSchemas.ts';
 
 const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const TICKET_TTL_MS = 2 * 60 * 1000; // 2 minutes
@@ -249,14 +251,84 @@ async function upsertVerifiedSellerUser(sbUser: SupabaseUserPayload) {
   return { token, user, sellerProfile: profile };
 }
 
-function createHandoffTicket(payload: Omit<AuthHandoffTicket, 'expiresAt'>): string {
-  pruneMap(handoffTickets);
+async function savePendingOAuth(entry: PendingSupabaseOAuth): Promise<void> {
+  const db = await getMongoDb();
+  if (db) {
+    await db.collection(COLLECTIONS.OAUTH_STATES).insertOne({
+      stateHash: `sb_oauth_${entry.nonceHash}`,
+      nonceHash: entry.nonceHash,
+      provider: 'supabase_oauth',
+      state: entry.state,
+      codeVerifier: entry.codeVerifier,
+      expiresAt: new Date(entry.expiresAt),
+      createdAt: new Date(),
+    });
+    return;
+  }
+  pruneMap(pendingOAuthByNonce);
+  pendingOAuthByNonce.set(entry.nonceHash, entry);
+}
+
+async function consumePendingOAuth(nonceHash: string): Promise<PendingSupabaseOAuth | null> {
+  const db = await getMongoDb();
+  if (db) {
+    const doc = (await db.collection(COLLECTIONS.OAUTH_STATES).findOneAndDelete({
+      stateHash: `sb_oauth_${nonceHash}`,
+      provider: 'supabase_oauth',
+    })) as any;
+    if (!doc) return null;
+    const exp = doc.expiresAt instanceof Date ? doc.expiresAt.getTime() : Number(doc.expiresAt);
+    return {
+      state: String(doc.state || ''),
+      nonceHash: String(doc.nonceHash || nonceHash),
+      codeVerifier: String(doc.codeVerifier || ''),
+      expiresAt: exp,
+    };
+  }
+  const entry = pendingOAuthByNonce.get(nonceHash) || null;
+  pendingOAuthByNonce.delete(nonceHash);
+  return entry;
+}
+
+async function createHandoffTicket(payload: Omit<AuthHandoffTicket, 'expiresAt'>): Promise<string> {
   const ticket = crypto.randomBytes(32).toString('hex');
+  const expiresAt = Date.now() + TICKET_TTL_MS;
+  const db = await getMongoDb();
+  if (db) {
+    await db.collection(COLLECTIONS.OAUTH_STATES).insertOne({
+      stateHash: `sb_ticket_${sha256Hex(ticket)}`,
+      provider: 'supabase_ticket',
+      ticketPayload: payload,
+      expiresAt: new Date(expiresAt),
+      createdAt: new Date(),
+    });
+    return ticket;
+  }
+  pruneMap(handoffTickets);
   handoffTickets.set(ticket, {
     ...payload,
-    expiresAt: Date.now() + TICKET_TTL_MS,
+    expiresAt,
   });
   return ticket;
+}
+
+async function consumeHandoffTicket(ticket: string): Promise<AuthHandoffTicket | null> {
+  const db = await getMongoDb();
+  if (db) {
+    const doc = (await db.collection(COLLECTIONS.OAUTH_STATES).findOneAndDelete({
+      stateHash: `sb_ticket_${sha256Hex(ticket)}`,
+      provider: 'supabase_ticket',
+    })) as any;
+    if (!doc?.ticketPayload) return null;
+    const exp = doc.expiresAt instanceof Date ? doc.expiresAt.getTime() : Number(doc.expiresAt);
+    return {
+      ...doc.ticketPayload,
+      expiresAt: exp,
+    };
+  }
+  const entry = handoffTickets.get(ticket) || null;
+  handoffTickets.delete(ticket);
+  return entry;
 }
 
 function renderPopupResultHtml(options: {
@@ -289,6 +361,12 @@ function renderPopupResultHtml(options: {
   const appUrl = escapeHtml(getAppUrl());
   const accent = options.ok ? '#059669' : '#dc2626';
 
+  const redirectWithTicket =
+    options.ok && options.ticket
+      ? `${getAppUrl()}/#auth_ticket=${encodeURIComponent(options.ticket)}`
+      : getAppUrl();
+  const safeRedirectHref = JSON.stringify(redirectWithTicket).replace(/</g, '\\u003c');
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -301,19 +379,22 @@ function renderPopupResultHtml(options: {
     <div style="width:48px;height:48px;border-radius:12px;background:${accent}15;color:${accent};display:inline-flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;margin-bottom:14px;">${options.ok ? '&#10003;' : '!'}</div>
     <h1 style="margin:0 0 8px;font-size:20px;font-weight:700;">${titleText}</h1>
     <p style="margin:0 0 20px;font-size:14px;line-height:1.5;color:#475569;">${messageText}</p>
-    <a href="${appUrl}" style="display:inline-block;padding:10px 18px;border-radius:10px;background:#4f46e5;color:#fff;text-decoration:none;font-size:14px;font-weight:600;">Open Utraj Seller Desk</a>
+    <a href="${escapeHtml(redirectWithTicket)}" style="display:inline-block;padding:10px 18px;border-radius:10px;background:#4f46e5;color:#fff;text-decoration:none;font-size:14px;font-weight:600;">Open Utraj Seller Desk</a>
   </div>
   <script>
     (function () {
       var result = ${payload};
       var targetOrigin = ${safeOrigin};
+      var fallbackUrl = ${safeRedirectHref};
       try {
         if (window.opener && !window.opener.closed) {
           window.opener.postMessage(result, targetOrigin);
           setTimeout(function () { window.close(); }, 180);
+          return;
         }
-      } catch (e) {
-        // User can click the link above if popup opener is unavailable
+      } catch (e) {}
+      if (result.ok && result.ticket) {
+        setTimeout(function () { window.location.replace(fallbackUrl); }, 600);
       }
     })();
   </script>
@@ -360,8 +441,14 @@ function renderFragmentBridgeHtml(): string {
           if (window.opener && !window.opener.closed) {
             window.opener.postMessage(result, targetOrigin);
             setTimeout(function () { window.close(); }, 250);
+            return;
           }
         } catch (e) {}
+        if (result.ok && result.ticket) {
+          setTimeout(function () {
+            window.location.replace(${JSON.stringify(getAppUrl()).replace(/</g, '\\u003c')} + '/#auth_ticket=' + encodeURIComponent(result.ticket));
+          }, 500);
+        }
       }
 
       if (errDesc) {
@@ -479,7 +566,7 @@ export async function handleSupabaseCallback(req: Request, res: Response) {
       }
 
       const session = await upsertVerifiedSellerUser(sbUser);
-      const ticket = createHandoffTicket(session);
+      const ticket = await createHandoffTicket(session);
 
       return res
         .status(200)
@@ -528,8 +615,7 @@ export async function handleSupabaseCallback(req: Request, res: Response) {
     }
 
     const nonceHash = sha256Hex(cookieNonce);
-    const pending = pendingOAuthByNonce.get(nonceHash);
-    pendingOAuthByNonce.delete(nonceHash); // Single-use immediately
+    const pending = await consumePendingOAuth(nonceHash);
 
     if (!pending || pending.expiresAt <= Date.now()) {
       return res
@@ -613,7 +699,7 @@ export async function handleSupabaseCallback(req: Request, res: Response) {
       }
 
       const session = await upsertVerifiedSellerUser(sbUser);
-      const ticket = createHandoffTicket(session);
+      const ticket = await createHandoffTicket(session);
 
       return res
         .status(200)
@@ -652,7 +738,7 @@ supabaseAuthRouter.get('/status', (_req, res) => {
 });
 
 // GET /api/auth/supabase/google-url
-supabaseAuthRouter.get('/google-url', (req, res) => {
+supabaseAuthRouter.get('/google-url', async (_req, res) => {
   const status = getSupabaseStatus();
   if (!status.configured) {
     return res.status(400).json({
@@ -662,37 +748,107 @@ supabaseAuthRouter.get('/google-url', (req, res) => {
     });
   }
 
-  pruneMap(pendingOAuthByNonce);
+  try {
+    const state = crypto.randomBytes(24).toString('hex');
+    const nonce = crypto.randomBytes(32).toString('hex');
+    const nonceHash = sha256Hex(nonce);
+    const codeVerifier = crypto.randomBytes(32).toString('base64url');
+    const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
 
-  const state = crypto.randomBytes(24).toString('hex');
-  const nonce = crypto.randomBytes(32).toString('hex');
-  const nonceHash = sha256Hex(nonce);
-  const codeVerifier = crypto.randomBytes(32).toString('base64url');
-  const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+    await savePendingOAuth({
+      state,
+      nonceHash,
+      codeVerifier,
+      expiresAt: Date.now() + STATE_TTL_MS,
+    });
 
-  pendingOAuthByNonce.set(nonceHash, {
-    state,
-    nonceHash,
-    codeVerifier,
-    expiresAt: Date.now() + STATE_TTL_MS,
-  });
+    res.cookie(SUPABASE_STATE_COOKIE, nonce, {
+      ...COOKIE_OPTIONS,
+      maxAge: STATE_TTL_MS,
+    });
 
-  res.cookie(SUPABASE_STATE_COOKIE, nonce, COOKIE_OPTIONS);
+    // Keep redirect_to clean without random query params so exact Supabase Redirect URL allowlist matches.
+    const redirectTo = getSupabaseCallbackUrl();
+    const authUrl = new URL(`${getSupabaseUrl()}/auth/v1/authorize`);
+    authUrl.searchParams.set('provider', 'google');
+    authUrl.searchParams.set('redirect_to', redirectTo);
+    authUrl.searchParams.set('code_challenge', codeChallenge);
+    authUrl.searchParams.set('code_challenge_method', 'S256');
+    authUrl.searchParams.set('prompt', 'select_account');
 
-  const redirectTo = `${getSupabaseCallbackUrl()}?app_state=${encodeURIComponent(state)}`;
-  const authUrl = new URL(`${getSupabaseUrl()}/auth/v1/authorize`);
-  authUrl.searchParams.set('provider', 'google');
-  authUrl.searchParams.set('redirect_to', redirectTo);
-  authUrl.searchParams.set('code_challenge', codeChallenge);
-  authUrl.searchParams.set('code_challenge_method', 'S256');
-  authUrl.searchParams.set('prompt', 'select_account');
+    return res.json({ url: authUrl.toString() });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Unable to start Google sign-in.' });
+  }
+});
 
-  return res.json({ url: authUrl.toString() });
+// POST /api/auth/supabase/send-gmail-otp
+// Direct passwordless Gmail sign-in / registration via Supabase email verification code & magic link
+supabaseAuthRouter.post('/send-gmail-otp', async (req, res) => {
+  const status = getSupabaseStatus();
+  if (!status.configured) {
+    return res.status(400).json({
+      error: `Supabase Auth is not configured yet. Add ${status.missing.join(' and ')} in Settings > Secrets.`,
+    });
+  }
+
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const storeName = typeof req.body?.storeName === 'string' ? req.body.storeName.trim() : '';
+
+  if (!email || !isValidEmail(email)) {
+    return res.status(400).json({ error: 'Please enter a valid Gmail or email address.' });
+  }
+
+  const ip = getClientIp(req);
+  const rateKey = `sb-send-otp:${ip}:${email}`;
+  const rate = checkRateLimit(rateKey);
+  if (!rate.allowed) {
+    return res.status(429).json({
+      error: `Too many code requests. Please wait ${rate.retryAfterSeconds} seconds and try again.`,
+    });
+  }
+  recordAttempt(rateKey);
+
+  try {
+    const metadata: Record<string, string> = {};
+    if (name) metadata['full_name'] = name;
+    if (storeName) metadata['store_name'] = storeName;
+
+    const resp = await supabaseFetch(
+      `/auth/v1/otp?redirect_to=${encodeURIComponent(getSupabaseCallbackUrl())}`,
+      {
+        method: 'POST',
+        body: {
+          email,
+          create_user: true,
+          data: Object.keys(metadata).length > 0 ? metadata : undefined,
+        },
+      }
+    );
+
+    if (!resp.ok) {
+      return res.status(resp.status >= 400 && resp.status < 500 ? resp.status : 400).json({
+        error: extractSupabaseError(
+          resp.data,
+          'Could not send verification email right now. Please try again shortly.'
+        ),
+      });
+    }
+
+    return res.json({
+      success: true,
+      email,
+      message: `We sent a verification code and sign-in link to ${email}. Check your Gmail inbox (or Spam folder) to continue.`,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to send verification email.' });
+  }
 });
 
 // POST /api/auth/supabase/redeem
 // Single-use ticket redemption so raw tokens never travel through postMessage
-supabaseAuthRouter.post('/redeem', (req, res) => {
+supabaseAuthRouter.post('/redeem', async (req, res) => {
   const origin = req.headers.origin;
   if (origin && !isAllowedOrigin(origin)) {
     return res.status(403).json({ error: 'Forbidden: invalid request origin.' });
@@ -703,8 +859,7 @@ supabaseAuthRouter.post('/redeem', (req, res) => {
     return res.status(400).json({ error: 'Authentication ticket is required.' });
   }
 
-  const entry = handoffTickets.get(ticket);
-  handoffTickets.delete(ticket); // Single-use immediately
+  const entry = await consumeHandoffTicket(ticket);
 
   if (!entry || entry.expiresAt <= Date.now()) {
     return res.status(401).json({ error: 'Authentication ticket expired. Please sign in again.' });
@@ -756,7 +911,7 @@ supabaseAuthRouter.post('/exchange-token', async (req, res) => {
     }
 
     const session = await upsertVerifiedSellerUser(sbUser);
-    const ticket = createHandoffTicket(session);
+    const ticket = await createHandoffTicket(session);
 
     return res.json({ success: true, ticket });
   } catch (err: any) {
@@ -887,14 +1042,20 @@ supabaseAuthRouter.post('/verify-otp', async (req, res) => {
   try {
     let verifyResp = await supabaseFetch('/auth/v1/verify', {
       method: 'POST',
-      body: { email, token, type: 'signup' },
+      body: { email, token, type: 'email' },
     });
 
     if (!verifyResp.ok) {
-      // Some Supabase templates use 'email' OTP type instead of 'signup'
       verifyResp = await supabaseFetch('/auth/v1/verify', {
         method: 'POST',
-        body: { email, token, type: 'email' },
+        body: { email, token, type: 'signup' },
+      });
+    }
+
+    if (!verifyResp.ok) {
+      verifyResp = await supabaseFetch('/auth/v1/verify', {
+        method: 'POST',
+        body: { email, token, type: 'magiclink' },
       });
     }
 

@@ -20,7 +20,7 @@ import { SettingsView } from './components/SettingsView';
 import { AutomationCenterView } from './components/AutomationCenterView';
 import { ComingSoonView } from './components/ComingSoonView';
 import { BottomNavBar } from './components/BottomNavBar';
-import { getCurrentUser, logoutUser } from './services/api';
+import { getCurrentUser, logoutUser, redeemSupabaseAuthTicket } from './services/api';
 import { UtrajIntroScreen } from './components/UtrajIntroScreen';
 import { UtrajLogo } from './components/UtrajLogo';
 import { ToastProvider } from './components/Toast';
@@ -77,6 +77,25 @@ export default function App() {
 
     async function verifyInitialSession() {
       try {
+        // Handle direct Gmail verification link redirect (/#auth_ticket=...)
+        if (typeof window !== 'undefined' && window.location.hash.startsWith('#auth_ticket=')) {
+          const ticket = decodeURIComponent(window.location.hash.replace('#auth_ticket=', '').split('&')[0] || '').trim();
+          window.history.replaceState(null, document.title, window.location.pathname + window.location.search);
+          if (ticket) {
+            try {
+              const redeemed = await redeemSupabaseAuthTicket(ticket);
+              if (!isMounted) return;
+              if (redeemed?.sellerProfile) {
+                setSellerProfile(redeemed.sellerProfile);
+                setIsAuthenticated(true);
+                return;
+              }
+            } catch {
+              // Fall through to standard session check if ticket expired
+            }
+          }
+        }
+
         const authData = await getCurrentUser();
         if (!isMounted) return;
 

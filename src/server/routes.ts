@@ -284,40 +284,11 @@ apiRouter.post('/auth/login', async (req, res) => {
 });
 
 // POST /api/auth/forgot-password
-apiRouter.post('/auth/forgot-password', async (req, res) => {
-  try {
-    const { email, newPassword, confirmPassword } = req.body;
-
-    if (!email || typeof email !== 'string' || !email.trim()) {
-      return res.status(400).json({ error: 'Email address is required.' });
-    }
-    if (!newPassword || typeof newPassword !== 'string') {
-      return res.status(400).json({ error: 'New password is required.' });
-    }
-    if (newPassword.length < 8) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
-    }
-    if (confirmPassword !== undefined && newPassword !== confirmPassword) {
-      return res.status(400).json({ error: 'Passwords do not match.' });
-    }
-
-    const trimmedEmail = email.trim().toLowerCase();
-    const user = await storage.getUserByEmail(trimmedEmail);
-
-    if (!user) {
-      return res.status(404).json({ error: 'No account found with this email address.' });
-    }
-
-    const newHash = hashPassword(newPassword);
-    await storage.resetPassword(trimmedEmail, newHash);
-
-    return res.json({
-      success: true,
-      message: 'Password has been successfully reset. Please log in with your new credentials.',
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Failed to reset password.' });
-  }
+apiRouter.post('/auth/forgot-password', async (_req, res) => {
+  return res.status(403).json({
+    error:
+      'Unverified password reset is disabled for security. Please use Gmail/email verification reset (POST /api/auth/supabase/recover) or sign in directly with Google / Gmail.',
+  });
 });
 
 // POST /api/auth/logout

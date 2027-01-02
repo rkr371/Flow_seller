@@ -405,6 +405,24 @@ export async function supabaseResendVerification(email: string): Promise<{
   );
 }
 
+export async function supabaseSendGmailOtp(params: {
+  email: string;
+  name?: string;
+  storeName?: string;
+}): Promise<{
+  success: boolean;
+  email: string;
+  message: string;
+}> {
+  return supabaseRequest<{ success: boolean; email: string; message: string }>(
+    '/api/auth/supabase/send-gmail-otp',
+    {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }
+  );
+}
+
 export async function supabaseLoginUser(email: string, password: string): Promise<{
   success: boolean;
   token: string;
