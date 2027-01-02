@@ -84,6 +84,7 @@ export interface AmazonOverviewResponse {
     defaultMarketplaceId: string;
     useBetaVersion: boolean;
     vaultKeyConfigured: boolean;
+    jwtSecretConfigured?: boolean;
   };
   callbackUrl: string;
   persistedInMongo: boolean;

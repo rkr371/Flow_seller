@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import { requireAuth, AuthenticatedRequest } from '../routes.ts';
+import { hasPersistentJwtSecret } from '../auth.ts';
 import {
   AMAZON_MARKETPLACE_CATALOG,
   getAmazonProductionConfig,
@@ -21,6 +22,8 @@ import {
 } from '../connections/oauthState.ts';
 import type { AmazonMarketplaceParticipation } from '../db/mongoSchemas.ts';
 import type { AmazonEnvironment } from './types.ts';
+
+const isVercelRuntime = () => Boolean(process.env['VERCEL']);
 
 export const amazonRouter = Router();
 
@@ -154,7 +157,7 @@ export async function completeAmazonOAuthCallback(params: {
     // 3. Encrypt refresh token with AES-256-GCM and persist in MongoDB scoped to tenant
     const encryptedRefreshToken = encryptCredential(
       tokenData.refreshToken,
-      await amazonMongoStore.isMongoReady()
+      isVercelRuntime() || (await amazonMongoStore.isMongoReady())
     );
 
     const now = new Date();
@@ -236,6 +239,7 @@ amazonRouter.get('/overview', requireAuth, async (req: AuthenticatedRequest, res
         defaultMarketplaceId: prodCfg.defaultMarketplaceId,
         useBetaVersion: prodCfg.useBetaVersion,
         vaultKeyConfigured: hasPersistentVaultKey(),
+        jwtSecretConfigured: hasPersistentJwtSecret(),
       },
       callbackUrl: getOAuthRedirectUri('/auth/callback'),
       persistedInMongo,
@@ -301,6 +305,21 @@ amazonRouter.get('/oauth/url', requireAuth, async (req: AuthenticatedRequest, re
         missing: prodCfg.missing,
         error: `Amazon Production OAuth is awaiting developer approval credentials (${prodCfg.missing.join(', ')}). Use Sandbox mode for testing in the meantime.`,
       });
+    }
+
+    if (isVercelRuntime()) {
+      if (!(await amazonMongoStore.isMongoReady())) {
+        return res.status(503).json({
+          error:
+            'Persistent database connection (MONGODB_URI) is required on Vercel so OAuth state and seller tokens survive across serverless requests. Please configure MONGODB_URI in Vercel Environment Variables.',
+        });
+      }
+      if (!hasPersistentVaultKey()) {
+        return res.status(503).json({
+          error:
+            'TOKEN_VAULT_KEY is required on Vercel before connecting Amazon accounts so refresh tokens stay decryptable across serverless instances.',
+        });
+      }
     }
 
     const userId = req.user!.userId;
@@ -706,6 +725,12 @@ amazonRouter.get('/auth-url', requireAuth, async (req: AuthenticatedRequest, res
     if (!prodCfg.configured || !prodCfg.appId) {
       return res.status(400).json({
         error: `Amazon OAuth is not configured on the server (missing ${prodCfg.missing.join(', ')}).`,
+      });
+    }
+    if (isVercelRuntime() && (!(await amazonMongoStore.isMongoReady()) || !hasPersistentVaultKey())) {
+      return res.status(503).json({
+        error:
+          'MONGODB_URI and TOKEN_VAULT_KEY must be configured on Vercel before starting Amazon Seller OAuth.',
       });
     }
     const userId = req.user!.userId;

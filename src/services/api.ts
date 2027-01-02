@@ -1159,12 +1159,8 @@ export async function runAmazonTestSuiteApi(): Promise<{
   }
 }
 
-export async function fetchAmazonAuthUrlApi(): Promise<{ url: string; state: string }> {
-  try {
-    return await request('/api/amazon/auth-url');
-  } catch (err: any) {
-    return clientGetAmazonAuthUrl();
-  }
+export async function fetchAmazonAuthUrlApi(): Promise<{ url: string; state?: string }> {
+  return request('/api/amazon/oauth/url');
 }
 
 // ----------------------------------------

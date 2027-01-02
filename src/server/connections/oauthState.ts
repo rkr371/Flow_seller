@@ -27,13 +27,32 @@ const globalOAuth = globalThis as typeof globalThis & {
 
 const pendingStates = (globalOAuth.__flowsellerOAuthPendingStates ??= new Map());
 
+function normalizeOriginUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(trimmed)) return `http://${trimmed}`;
+  return `https://${trimmed}`;
+}
+
 /**
- * Always reads APP_URL (injected by AI Studio at runtime), stripping trailing slashes.
- * Never constructs redirect_uri from request headers behind the Nginx reverse proxy.
+ * Resolves the canonical public URL of the running app without trusting request headers:
+ * 1. Explicit APP_URL (injected by AI Studio; recommended on Vercel production)
+ * 2. VERCEL_PROJECT_PRODUCTION_URL (Vercel production domain)
+ * 3. VERCEL_URL (Vercel deployment URL)
+ * 4. http://localhost:3000 (local development only)
  */
 export function getAppUrl(): string {
-  const raw = process.env['APP_URL'] || 'http://localhost:3000';
-  return raw.replace(/\/+$/, '');
+  const explicit = process.env['APP_URL']?.trim();
+  if (explicit) return normalizeOriginUrl(explicit);
+
+  const vercelProd = process.env['VERCEL_PROJECT_PRODUCTION_URL']?.trim();
+  if (vercelProd) return normalizeOriginUrl(vercelProd);
+
+  const vercelUrl = process.env['VERCEL_URL']?.trim();
+  if (vercelUrl) return normalizeOriginUrl(vercelUrl);
+
+  return 'http://localhost:3000';
 }
 
 export function getExpectedOrigin(): string {
@@ -44,9 +63,30 @@ export function getExpectedOrigin(): string {
   }
 }
 
+export function getAllowedOrigins(): Set<string> {
+  const origins = new Set<string>();
+  const candidates = [
+    process.env['APP_URL'],
+    process.env['VERCEL_PROJECT_PRODUCTION_URL'],
+    process.env['VERCEL_URL'],
+  ];
+  for (const raw of candidates) {
+    if (!raw?.trim()) continue;
+    try {
+      origins.add(new URL(normalizeOriginUrl(raw)).origin);
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  if (origins.size === 0) {
+    origins.add('http://localhost:3000');
+  }
+  return origins;
+}
+
 export function isAllowedOrigin(originHeader: string | undefined): boolean {
   if (!originHeader) return false;
-  return originHeader === getExpectedOrigin();
+  return getAllowedOrigins().has(originHeader);
 }
 
 export function getOAuthRedirectUri(callbackPath = '/auth/callback'): string {

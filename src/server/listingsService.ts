@@ -5,7 +5,8 @@ import { amazonSyncService } from './amazon/syncService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const uploadsDir = path.resolve(__dirname, '../../uploads');
+const isServerless = Boolean(process.env['VERCEL'] || process.env['AWS_LAMBDA_FUNCTION_NAME']);
+const uploadsDir = isServerless ? '/tmp/uploads' : path.resolve(__dirname, '../../uploads');
 
 export interface MarketplaceValidationResult {
   isValid: boolean;

@@ -2,7 +2,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import { apiRouter } from './routes.ts';
 import { handleOAuthPopupCallback } from './connections/routes.ts';
-import { getExpectedOrigin } from './connections/oauthState.ts';
+import { isAllowedOrigin } from './connections/oauthState.ts';
 import { handleSupabaseCallback } from './supabaseAuth.ts';
 
 import path from 'path';
@@ -11,14 +11,19 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const uploadsDir = path.resolve(__dirname, '../../uploads');
-if (!fs.existsSync(uploadsDir)) {
-  fs.mkdirSync(uploadsDir, { recursive: true });
+const isServerless = Boolean(process.env['VERCEL'] || process.env['AWS_LAMBDA_FUNCTION_NAME']);
+const uploadsDir = isServerless ? '/tmp/uploads' : path.resolve(__dirname, '../../uploads');
+try {
+  if (!fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+  }
+} catch (err) {
+  console.warn('[Server] Skipping uploads directory creation on read-only filesystem:', (err as Error).message);
 }
 
 export const app = express();
 
-// Trust Nginx reverse proxy so X-Forwarded-Proto: https enables Secure cookies
+// Trust reverse proxies (Nginx / Vercel) so X-Forwarded-Proto: https enables Secure cookies
 app.set('trust proxy', 1);
 
 app.use(express.json({ limit: '25mb' }));
@@ -27,19 +32,20 @@ app.use(cookieParser());
 
 // Serve public assets (logos, videos, static media)
 const publicDir = path.resolve(__dirname, '../../public');
-app.use(express.static(publicDir));
+if (fs.existsSync(publicDir)) {
+  app.use(express.static(publicDir));
+}
 
 // Serve hosted product images
 app.use('/uploads', express.static(uploadsDir));
 
-// Security headers & origin-checked CORS
+// Security headers & exact-origin-checked CORS
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
   const requestOrigin = req.headers.origin;
-  const expectedOrigin = getExpectedOrigin();
-  if (requestOrigin && requestOrigin === expectedOrigin) {
+  if (requestOrigin && isAllowedOrigin(requestOrigin)) {
     res.setHeader('Access-Control-Allow-Origin', requestOrigin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
   }
