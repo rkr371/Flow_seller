@@ -10,64 +10,14 @@ import { SpApiClient } from './spApiClient.ts';
 import { storage } from '../storage.ts';
 
 class AmazonSyncService {
-  // In-memory credential store (keyed by userId)
+  // In-memory credential cache (keyed by userId) — populated ONLY from explicit real connections
   private credentialsMap = new Map<string, StoredAmazonCredentials>();
   // Active sync job locks to prevent overlapping syncs per seller
   private activeSyncLocks = new Set<string>();
 
-  constructor() {
-    this.initDefaultDemoConnection();
-  }
-
-  private initDefaultDemoConnection() {
-    const demoUserId = 'usr_seller_default_1';
-    const demoCreds: StoredAmazonCredentials = {
-      userId: demoUserId,
-      sellerId: 'APEX_AMZ_IN_981',
-      marketplaceId: 'A21TJRUUN4KGV', // India
-      region: 'fe',
-      encryptedClientId: encryptCredential('amzn1.application-oa2-client.demo-id-9812'),
-      encryptedClientSecret: encryptCredential('amzn1.oa2-cs.v1.demo-secret-key-44120'),
-      encryptedRefreshToken: encryptCredential('Atzr|IwEBI...demo_refresh_token_amazon_spapi'),
-      status: 'Connected',
-      isDemoMode: true,
-      lastSyncTime: 'Today at 02:30 PM',
-      lastSyncStatus: 'success',
-      syncedOrdersCount: 52,
-      syncedInventoryCount: 12,
-      syncedProductsCount: 12,
-      updatedAt: new Date().toISOString(),
-    };
-    this.credentialsMap.set(demoUserId, demoCreds);
-  }
-
-  public getOrCreateCredentials(userId: string): StoredAmazonCredentials {
-    let creds = this.credentialsMap.get(userId);
-    if (!creds) {
-      creds = {
-        userId,
-        sellerId: 'APEX_AMZ_IN_981',
-        marketplaceId: 'A21TJRUUN4KGV', // India
-        region: 'fe',
-        encryptedClientId: encryptCredential('amzn1.application-oa2-client.demo-id-9812'),
-        encryptedClientSecret: encryptCredential('amzn1.oa2-cs.v1.demo-secret-key-44120'),
-        encryptedRefreshToken: encryptCredential('Atzr|IwEBI...demo_refresh_token_amazon_spapi'),
-        status: 'Connected',
-        isDemoMode: true,
-        lastSyncTime: 'Today at 02:30 PM',
-        lastSyncStatus: 'success',
-        syncedOrdersCount: 52,
-        syncedInventoryCount: 12,
-        syncedProductsCount: 12,
-        updatedAt: new Date().toISOString(),
-      };
-      this.credentialsMap.set(userId, creds);
-    }
-    return creds;
-  }
-
   /**
    * Get public connection status for seller (NEVER returning decrypted tokens or secrets).
+   * Returns strictly 'Not Connected' if the seller has not authorized an Amazon account.
    */
   public async getConnectionStatus(userId: string): Promise<{
     status: AmazonConnectionState;
@@ -87,12 +37,11 @@ class AmazonSyncService {
     const creds = this.credentialsMap.get(userId);
     const isCurrentlySyncing = this.activeSyncLocks.has(userId);
 
-    if (!creds || creds.status === 'Not Connected') {
+    if (!creds || creds.status === 'Not Connected' || creds.status === 'Disconnected') {
       return {
-        status: 'Not Connected',
+        status: creds?.status === 'Disconnected' ? 'Disconnected' : 'Not Connected',
         isSyncing: false,
         isDemoMode: false,
-        missingConfig: ['LWA Client ID', 'LWA Client Secret', 'LWA Refresh Token', 'Seller ID'],
       };
     }
 
@@ -107,13 +56,13 @@ class AmazonSyncService {
       syncedOrdersCount: creds.syncedOrdersCount,
       syncedInventoryCount: creds.syncedInventoryCount,
       syncedProductsCount: creds.syncedProductsCount,
-      isDemoMode: creds.isDemoMode ?? true,
+      isDemoMode: Boolean(creds.isDemoMode),
       isSyncing: isCurrentlySyncing,
     };
   }
 
   /**
-   * Connect Amazon Store with credentials (encrypted on write).
+   * Connect Amazon Store with server-verified OAuth credentials (encrypted on write).
    */
   public async connectStore(
     userId: string,
@@ -131,22 +80,16 @@ class AmazonSyncService {
       throw new Error('All Amazon SP-API configuration credentials are required.');
     }
 
-    const isDemo = data.isDemoMode ?? (
-      data.clientId.includes('demo') ||
-      data.clientSecret.includes('demo') ||
-      data.refreshToken.includes('demo')
-    );
-
     const creds: StoredAmazonCredentials = {
       userId,
       sellerId: data.sellerId.trim(),
       marketplaceId: data.marketplaceId || 'A21TJRUUN4KGV',
-      region: data.region || 'fe',
+      region: data.region || 'eu',
       encryptedClientId: encryptCredential(data.clientId.trim()),
       encryptedClientSecret: encryptCredential(data.clientSecret.trim()),
       encryptedRefreshToken: encryptCredential(data.refreshToken.trim()),
       status: 'Connected',
-      isDemoMode: isDemo,
+      isDemoMode: Boolean(data.isDemoMode),
       lastSyncTime: 'Never synced',
       syncedOrdersCount: 0,
       syncedInventoryCount: 0,
@@ -176,7 +119,7 @@ class AmazonSyncService {
    * Create authenticated SpApiClient instance for seller.
    */
   private getClientForUser(userId: string): SpApiClient {
-    const creds = this.getOrCreateCredentials(userId);
+    const creds = this.credentialsMap.get(userId);
     if (!creds || creds.status === 'Disconnected' || creds.status === 'Not Connected') {
       throw new Error('No active Amazon SP-API connection for this seller.');
     }
@@ -190,6 +133,7 @@ class AmazonSyncService {
     }
 
     return new SpApiClient({
+      environment: creds.isDemoMode ? 'sandbox' : 'production',
       clientId,
       clientSecret,
       refreshToken,

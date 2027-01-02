@@ -369,6 +369,94 @@ export interface SubscriptionDoc {
   updatedAt: Date;
 }
 
+// 17. amazonConnections (Multi-Seller Amazon SP-API Connections)
+export type AmazonEnvironment = 'sandbox' | 'production';
+export type AmazonConnectionLifecycle =
+  | 'not_connected'
+  | 'authorizing'
+  | 'verifying'
+  | 'connected'
+  | 'expired'
+  | 'error'
+  | 'disconnected';
+
+export interface AmazonMarketplaceParticipation {
+  marketplaceId: string;
+  name: string;
+  countryCode: string;
+  defaultCurrencyCode: string;
+  defaultLanguageCode?: string;
+  domainName?: string;
+  isParticipating?: boolean;
+  hasSuspendedListings?: boolean;
+}
+
+export interface AmazonConnectionDoc {
+  _id?: ObjectId;
+  connectionId: string; // Unique public ID e.g. 'amz_conn_...'
+  userId: string; // Owner user ID
+  businessId: string; // Strict tenant scoping
+  environment: AmazonEnvironment; // Strictly isolates sandbox vs production
+  amazonSellerId: string; // Amazon selling_partner_id
+  accountLabel: string; // Friendly store label for seller UI
+  region: 'eu' | 'na' | 'fe'; // Official SP-API region (India = 'eu')
+  marketplaceIds: string[]; // Authorized marketplace IDs
+  participations: AmazonMarketplaceParticipation[];
+  encryptedRefreshToken: string; // AES-256-GCM ciphertext (server-only, never returned to client)
+  tokenStatus: 'valid' | 'expired' | 'revoked' | 'missing';
+  status: AmazonConnectionLifecycle;
+  isTestData: boolean; // True strictly when environment === 'sandbox'
+  lastVerifiedAt?: Date;
+  lastSyncAt?: Date;
+  lastSyncStatus?: 'success' | 'failed' | 'in_progress';
+  lastSyncError?: string;
+  syncedOrdersCount: number;
+  syncedInventoryCount: number;
+  syncedProductsCount: number;
+  connectedAt?: Date;
+  disconnectedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// 18. oauthStates (Persistent CSRF State Store with TTL Expiration)
+export interface OAuthStateDoc {
+  _id?: ObjectId;
+  stateHash: string; // SHA-256 hex hash of raw state token
+  nonceHash: string; // SHA-256 hex hash of browser-bound cookie nonce
+  userId: string;
+  businessId: string;
+  provider: 'amazon';
+  environment: AmazonEnvironment;
+  region: 'eu' | 'na' | 'fe';
+  marketplaceId: string;
+  reconnectConnectionId?: string; // Optional existing connection being re-authorized
+  redirectUri: string;
+  expiresAt: Date; // TTL indexed for auto-cleanup
+  createdAt: Date;
+}
+
+// 19. amazonSyncHistory (Per-Connection Synchronization Audit Log)
+export interface AmazonSyncHistoryDoc {
+  _id?: ObjectId;
+  syncId: string;
+  connectionId: string;
+  userId: string;
+  businessId: string;
+  environment: AmazonEnvironment;
+  operation: 'verify' | 'orders' | 'inventory' | 'catalog' | 'full' | 'sandbox_test';
+  status: 'success' | 'failed' | 'in_progress';
+  ordersCount: number;
+  inventoryCount: number;
+  productsCount: number;
+  durationMs: number;
+  isTestData: boolean;
+  summary?: string;
+  error?: string;
+  startedAt: Date;
+  completedAt?: Date;
+}
+
 // ============================================================================
 // Collection Names Constants
 // ============================================================================
@@ -376,6 +464,9 @@ export const COLLECTIONS = {
   USERS: 'users',
   BUSINESSES: 'businesses',
   MARKETPLACE_CONNECTIONS: 'marketplaceConnections',
+  AMAZON_CONNECTIONS: 'amazonConnections',
+  OAUTH_STATES: 'oauthStates',
+  AMAZON_SYNC_HISTORY: 'amazonSyncHistory',
   PRODUCTS: 'products',
   PRODUCT_IMAGES: 'productImages',
   MARKETPLACE_LISTINGS: 'marketplaceListings',

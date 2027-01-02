@@ -383,8 +383,16 @@ export async function runMarketplaceTestSuite(): Promise<MarketplaceTestSuiteRep
         throw new Error(`Expected "Marketplace connection required" message for Flipkart, got: ${flipkartResult.message}`);
       }
 
-      // 3. Connected Amazon Sandbox mode (for userA)
-      amazonSyncService.getOrCreateCredentials(userA);
+      // 3. Connected Amazon Sandbox mode (explicitly created for test userA)
+      await amazonSyncService.connectStore(userA, {
+        sellerId: 'TEST_AMZ_SANDBOX_USERA',
+        marketplaceId: 'A21TJRUUN4KGV',
+        region: 'eu',
+        clientId: 'sandbox_test_client_id',
+        clientSecret: 'sandbox_test_client_secret',
+        refreshToken: 'sandbox_test_refresh_token',
+        isDemoMode: true,
+      });
       const amazonResult = await executeMarketplacePublish(userA, 'Amazon', {
         title: 'SoundPulse Pro Active Noise Cancelling Headphones Over-Ear',
         sku: 'SP-01',

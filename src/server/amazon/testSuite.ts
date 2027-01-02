@@ -30,10 +30,11 @@ export async function runAmazonTestSuite(): Promise<TestSuiteReport> {
   const t1Start = Date.now();
   try {
     const invalidClient = new SpApiClient({
+      environment: 'sandbox',
       clientId: 'invalid_client_id_test',
       clientSecret: 'invalid_client_secret_test',
       refreshToken: 'invalid_refresh_token_test',
-      region: 'fe',
+      region: 'eu',
       marketplaceId: 'A21TJRUUN4KGV',
       sellerId: 'INVALID_SELLER',
     });
@@ -73,10 +74,11 @@ export async function runAmazonTestSuite(): Promise<TestSuiteReport> {
     let mockLwaCalls = 0;
     // Simulate expired access token trigger
     const client = new SpApiClient({
+      environment: 'sandbox',
       clientId: 'demo_client_id',
       clientSecret: 'demo_secret',
       refreshToken: 'demo_refresh_token',
-      region: 'fe',
+      region: 'eu',
       marketplaceId: 'A21TJRUUN4KGV',
       sellerId: 'DEMO_SELLER',
     });

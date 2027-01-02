@@ -106,8 +106,9 @@ export class MongoStorage {
    * Validates server-side that the authenticated user actually owns or is a member of the business.
    */
   async verifyUserBusinessAccess(userId: string, businessId: string): Promise<boolean> {
+    if (!userId || !businessId) return false;
     const db = await getMongoDb();
-    if (!db) return true; // Fallback during offline state
+    if (!db) return false;
     const biz = await db.collection<BusinessDoc>(COLLECTIONS.BUSINESSES).findOne({
       id: businessId,
       $or: [{ ownerId: userId }, { memberUserIds: userId }],

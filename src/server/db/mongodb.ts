@@ -379,7 +379,41 @@ export async function ensureMongoIndexes(db: Db): Promise<void> {
       { background: true, name: 'idx_subscriptions_biz' }
     );
 
-    console.log('[MongoDB Atlas] Verified indexes across all 16 collections successfully.');
+    // 17. amazonConnections: multi-seller unique IDs & strict environment separation
+    await db.collection(COLLECTIONS.AMAZON_CONNECTIONS).createIndex(
+      { connectionId: 1 },
+      { unique: true, background: true, name: 'idx_amz_conn_id_unique' }
+    );
+    await db.collection(COLLECTIONS.AMAZON_CONNECTIONS).createIndex(
+      { businessId: 1, amazonSellerId: 1, environment: 1 },
+      { unique: true, background: true, name: 'idx_amz_conn_biz_seller_env_unique' }
+    );
+    await db.collection(COLLECTIONS.AMAZON_CONNECTIONS).createIndex(
+      { userId: 1, businessId: 1, environment: 1, updatedAt: -1 },
+      { background: true, name: 'idx_amz_conn_tenant_lookup' }
+    );
+
+    // 18. oauthStates: unique stateHash + TTL auto-cleanup on expiresAt
+    await db.collection(COLLECTIONS.OAUTH_STATES).createIndex(
+      { stateHash: 1 },
+      { unique: true, background: true, name: 'idx_oauth_states_hash_unique' }
+    );
+    await db.collection(COLLECTIONS.OAUTH_STATES).createIndex(
+      { expiresAt: 1 },
+      { expireAfterSeconds: 0, background: true, name: 'idx_oauth_states_ttl' }
+    );
+
+    // 19. amazonSyncHistory: per-connection sync audit log
+    await db.collection(COLLECTIONS.AMAZON_SYNC_HISTORY).createIndex(
+      { syncId: 1 },
+      { unique: true, background: true, name: 'idx_amz_sync_id_unique' }
+    );
+    await db.collection(COLLECTIONS.AMAZON_SYNC_HISTORY).createIndex(
+      { businessId: 1, connectionId: 1, startedAt: -1 },
+      { background: true, name: 'idx_amz_sync_tenant_date' }
+    );
+
+    console.log('[MongoDB Atlas] Verified indexes across all 19 collections successfully.');
   } catch (error: any) {
     console.warn('[MongoDB Atlas] Notice while ensuring indexes:', error.message);
   }

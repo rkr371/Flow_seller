@@ -139,6 +139,39 @@ export async function handleOAuthPopupCallback(req: Request, res: Response): Pro
   res.clearCookie(STATE_COOKIE_NAME, STATE_COOKIE_OPTIONS);
 
   try {
+    // Route persistent multi-seller Amazon SP-API OAuth states through the dedicated handler
+    const { amazonMongoStore } = await import('../amazon/mongoStore.ts');
+    if (state && (await amazonMongoStore.hasOAuthState(state))) {
+      const { completeAmazonOAuthCallback } = await import('../amazon/routes.ts');
+      const amzResult = await completeAmazonOAuthCallback({
+        state,
+        code,
+        sellingPartnerId,
+        error,
+        cookieNonce,
+      });
+
+      if (!amzResult.success) {
+        res.status(400).type('html').send(
+          renderPopupCallbackHtml({
+            success: false,
+            marketplaceId: 'amazon',
+            error: amzResult.error,
+          })
+        );
+        return;
+      }
+
+      res.status(200).type('html').send(
+        renderPopupCallbackHtml({
+          success: true,
+          marketplaceId: 'amazon',
+          accountName: amzResult.accountName,
+        })
+      );
+      return;
+    }
+
     const result = await connectionEngine.completeOAuthCallback({
       state,
       code,

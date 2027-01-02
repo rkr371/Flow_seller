@@ -6,56 +6,55 @@ import type {
   TokenBundle,
   VerificationResult,
 } from '../types.ts';
-import { SP_API_REGION_ENDPOINTS, type AmazonRegion } from '../../amazon/types.ts';
-import { amazonSyncService } from '../../amazon/syncService.ts';
-
-const SELLER_CENTRAL_CONSENT_HOSTS: Record<AmazonRegion, string> = {
-  fe: 'https://sellercentral.amazon.in',
-  na: 'https://sellercentral.amazon.com',
-  eu: 'https://sellercentral-europe.amazon.com',
-};
-
-function getAmazonRegion(): AmazonRegion {
-  const raw = (process.env['AMAZON_REGION'] || 'fe').toLowerCase();
-  if (raw === 'na' || raw === 'eu' || raw === 'fe') return raw;
-  return 'fe';
-}
+import type { AmazonRegion } from '../../amazon/types.ts';
+import {
+  getAmazonProductionConfig,
+  getConsentHostForMarketplace,
+  getDefaultMarketplaceIdForRegion,
+  getSpApiBaseUrl,
+  normalizeAmazonRegion,
+  SP_API_LWA_TOKEN_ENDPOINT,
+} from '../../amazon/config.ts';
+import { amazonMongoStore } from '../../amazon/mongoStore.ts';
+import { SpApiClient } from '../../amazon/spApiClient.ts';
 
 /**
- * Phase 3/4 Adapter: Amazon Selling Partner API (SP-API) Official OAuth 2.0 (LWA)
- * Never uses hardcoded client IDs or client secrets.
+ * Production Amazon Selling Partner API (SP-API) Adapter.
+ * - Uses official EU/NA/FE endpoints (India amazon.in -> EU region).
+ * - Uses global LWA token endpoint (https://api.amazon.com/auth/o2/token).
+ * - Never falls back to sandbox keys or hardcoded secrets.
+ * - Appends version=beta ONLY when AMAZON_APP_VERSION=beta (Draft apps).
  */
 export const amazonAdapter: MarketplaceAdapter = {
   id: 'amazon',
 
   isConfigured(): boolean {
-    return this.getMissingEnvVars().length === 0;
+    return getAmazonProductionConfig().configured;
   },
 
   getMissingEnvVars(): string[] {
-    const missing: string[] = [];
-    if (!process.env['AMAZON_APP_ID']?.trim()) missing.push('AMAZON_APP_ID');
-    if (!process.env['AMAZON_CLIENT_ID']?.trim()) missing.push('AMAZON_CLIENT_ID');
-    if (!process.env['AMAZON_CLIENT_SECRET']?.trim()) missing.push('AMAZON_CLIENT_SECRET');
-    return missing;
+    return getAmazonProductionConfig().missing;
   },
 
   async buildAuthorizationUrl(params: BuildAuthUrlParams): Promise<{ url: string }> {
-    const missing = this.getMissingEnvVars();
-    if (missing.length > 0) {
-      throw new Error(`Amazon Seller Central sign-in is not set up on the server yet (missing ${missing.join(', ')}).`);
+    const cfg = getAmazonProductionConfig();
+    if (!cfg.configured || !cfg.appId) {
+      throw new Error(
+        `Amazon Seller Central sign-in is not configured on the server yet (missing ${cfg.missing.join(', ')}).`
+      );
     }
 
-    const region = getAmazonRegion();
-    const consentHost = SELLER_CENTRAL_CONSENT_HOSTS[region];
-    const appId = process.env['AMAZON_APP_ID']!.trim();
+    const region = normalizeAmazonRegion(cfg.defaultRegion);
+    const consentHost = getConsentHostForMarketplace(region, cfg.defaultMarketplaceId);
 
     const query = new URLSearchParams({
-      application_id: appId,
+      application_id: cfg.appId,
       state: params.state,
       redirect_uri: params.redirectUri,
-      version: 'beta',
     });
+    if (cfg.useBetaVersion) {
+      query.set('version', 'beta');
+    }
 
     return {
       url: `${consentHost}/apps/authorize/consent?${query.toString()}`,
@@ -63,66 +62,39 @@ export const amazonAdapter: MarketplaceAdapter = {
   },
 
   async exchangeAuthorizationCode(params: ExchangeCodeParams) {
-    const missing = this.getMissingEnvVars();
-    if (missing.length > 0) {
-      throw new Error(`Amazon SP-API credentials missing on server (${missing.join(', ')}).`);
+    const cfg = getAmazonProductionConfig();
+    if (!cfg.configured || !cfg.clientId || !cfg.clientSecret) {
+      throw new Error(`Amazon SP-API credentials missing on server (${cfg.missing.join(', ')}).`);
     }
 
-    const region = getAmazonRegion();
-    const endpoints = SP_API_REGION_ENDPOINTS[region];
-    const clientId = process.env['AMAZON_CLIENT_ID']!.trim();
-    const clientSecret = process.env['AMAZON_CLIENT_SECRET']!.trim();
-
-    const response = await fetch(endpoints.lwaEndpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-        Accept: 'application/json',
-      },
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        code: params.code,
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: params.redirectUri,
-      }),
+    const region = normalizeAmazonRegion(cfg.defaultRegion);
+    const tokenData = await SpApiClient.exchangeAuthCode({
+      authCode: params.code,
+      clientId: cfg.clientId,
+      clientSecret: cfg.clientSecret,
+      redirectUri: params.redirectUri,
     });
 
-    let data: {
-      access_token?: string;
-      refresh_token?: string;
-      expires_in?: number;
-      token_type?: string;
-      error?: string;
-      error_description?: string;
-    } = {};
-
-    try {
-      data = (await response.json()) as typeof data;
-    } catch {
-      throw new Error('Amazon returned an unexpected response during sign-in verification.');
-    }
-
-    if (!response.ok || !data.access_token) {
-      throw new Error(data.error_description || data.error || 'Amazon authorization could not be completed.');
-    }
-
-    const expiresAt = data.expires_in ? Date.now() + data.expires_in * 1000 : Date.now() + 3600 * 1000;
+    const expiresAt = Date.now() + tokenData.expiresIn * 1000;
+    const sellerId = params.sellingPartnerId?.trim() || 'AMZ_SELLER';
 
     return {
       tokens: {
-        accessToken: data.access_token,
-        refreshToken: data.refresh_token,
+        accessToken: tokenData.accessToken,
+        refreshToken: tokenData.refreshToken,
         expiresAt,
-        tokenType: data.token_type || 'bearer',
+        tokenType: 'bearer',
         metadata: {
           region,
-          sellingPartnerId: params.sellingPartnerId || 'AMZ_SELLER',
+          environment: 'production',
+          sellingPartnerId: sellerId,
         },
       },
       accountHint: {
-        accountId: params.sellingPartnerId || 'AMZ_SELLER',
-        accountName: params.sellingPartnerId ? `Amazon Seller (${params.sellingPartnerId})` : 'Amazon Seller Central',
+        accountId: sellerId,
+        accountName: params.sellingPartnerId
+          ? `Amazon Seller (${params.sellingPartnerId})`
+          : 'Amazon Seller Central',
       },
     };
   },
@@ -131,23 +103,19 @@ export const amazonAdapter: MarketplaceAdapter = {
     if (!tokens.refreshToken) {
       throw new Error('TOKEN_EXPIRED: Missing Amazon refresh token. Please reconnect.');
     }
-    const clientId = process.env['AMAZON_CLIENT_ID']?.trim();
-    const clientSecret = process.env['AMAZON_CLIENT_SECRET']?.trim();
-    if (!clientId || !clientSecret) {
-      throw new Error('UNCONFIGURED: Amazon server credentials are missing.');
+    const cfg = getAmazonProductionConfig();
+    if (!cfg.clientId || !cfg.clientSecret) {
+      throw new Error('UNCONFIGURED: Amazon production credentials are missing on the server.');
     }
 
-    const region = (tokens.metadata?.['region'] as AmazonRegion) || getAmazonRegion();
-    const endpoints = SP_API_REGION_ENDPOINTS[region];
-
-    const response = await fetch(endpoints.lwaEndpoint, {
+    const response = await fetch(SP_API_LWA_TOKEN_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
       body: new URLSearchParams({
         grant_type: 'refresh_token',
         refresh_token: tokens.refreshToken,
-        client_id: clientId,
-        client_secret: clientSecret,
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
       }),
     });
 
@@ -171,11 +139,11 @@ export const amazonAdapter: MarketplaceAdapter = {
   },
 
   async verifyAccount(tokens: TokenBundle): Promise<VerificationResult> {
-    const region = (tokens.metadata?.['region'] as AmazonRegion) || getAmazonRegion();
-    const endpoints = SP_API_REGION_ENDPOINTS[region];
+    const region = normalizeAmazonRegion(tokens.metadata?.['region'] as AmazonRegion);
+    const baseUrl = getSpApiBaseUrl('production', region);
 
     try {
-      const response = await fetch(`${endpoints.endpoint}/sellers/v1/marketplaceParticipations`, {
+      const response = await fetch(`${baseUrl}/sellers/v1/marketplaceParticipations`, {
         headers: {
           'x-amz-access-token': tokens.accessToken,
           Accept: 'application/json',
@@ -198,13 +166,23 @@ export const amazonAdapter: MarketplaceAdapter = {
         };
       }
 
+      let primaryName: string | undefined;
+      try {
+        const json = (await response.json()) as {
+          payload?: Array<{ marketplace?: { id?: string; name?: string } }>;
+        };
+        primaryName = json?.payload?.[0]?.marketplace?.name;
+      } catch {
+        // Non-fatal parse error
+      }
+
       const sellerId = tokens.metadata?.['sellingPartnerId'] || 'Amazon Seller';
       return {
         verified: true,
         accountId: sellerId,
-        accountName: `Amazon Seller (${sellerId})`,
+        accountName: primaryName ? `${primaryName} (${sellerId})` : `Amazon Seller (${sellerId})`,
         region: region.toUpperCase(),
-        permissions: ['orders.read', 'inventory.read', 'catalog.write', 'pricing.read'],
+        permissions: ['sellers.read', 'orders.read', 'inventory.read', 'catalog.read'],
       };
     } catch {
       return {
@@ -217,38 +195,56 @@ export const amazonAdapter: MarketplaceAdapter = {
 
   async syncData(tokens: TokenBundle, userId: string): Promise<SyncSnapshot> {
     const started = Date.now();
-    // Delegate full order/inventory/product import to the existing Amazon SP-API sync service
-    // when credentials are linked, keeping full compatibility with legacy views.
-    const existing = await amazonSyncService.getConnectionStatus(userId);
-    if (existing.status === 'Connected' || existing.status === 'Syncing') {
-      const result = await amazonSyncService.runSync(userId);
-      if (result.status === 'failed') {
-        throw new Error(result.errors?.[0] || 'Amazon synchronization encountered an error.');
-      }
-      return {
-        ordersSynced: result.importedOrders,
-        productsSynced: result.importedProducts,
-        inventorySynced: result.importedInventory,
-        syncedAt: result.timestamp || new Date().toISOString(),
-        durationMs: result.executionTimeMs || Date.now() - started,
-        mode: result.isDemoMode ? 'sandbox' : 'live',
-      };
+    const cfg = getAmazonProductionConfig();
+    const region = normalizeAmazonRegion(tokens.metadata?.['region'] as AmazonRegion);
+    const marketplaceId = getDefaultMarketplaceIdForRegion(region);
+
+    if (!cfg.clientId || !cfg.clientSecret || !tokens.refreshToken) {
+      throw new Error('TOKEN_EXPIRED: Missing Amazon production credentials.');
     }
 
-    // Minimal verification ping for OAuth-only linked accounts
-    const check = await this.verifyAccount(tokens);
-    if (!check.verified) {
-      throw new Error(check.error || 'Amazon account could not be verified.');
-    }
+    const businessId = await amazonMongoStore.resolveTenantBusinessId(userId);
+    const client = new SpApiClient({
+      environment: 'production',
+      clientId: cfg.clientId,
+      clientSecret: cfg.clientSecret,
+      refreshToken: tokens.refreshToken,
+      region,
+      marketplaceId,
+      sellerId: tokens.metadata?.['sellingPartnerId'] || 'AMZ_SELLER',
+    });
+
+    const createdAfter = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const ordersRes = await client.getOrders([marketplaceId], createdAfter);
+    const invRes = await client.getInventorySummaries([marketplaceId]);
+
+    const syncedAt = new Date().toISOString();
+    const durationMs = Date.now() - started;
+
+    await amazonMongoStore.recordSyncHistory({
+      connectionId: `legacy_${userId}_amazon`,
+      userId,
+      businessId,
+      environment: 'production',
+      operation: 'full',
+      status: 'success',
+      ordersCount: ordersRes.orders.length,
+      inventoryCount: invRes.inventory.length,
+      productsCount: 0,
+      durationMs,
+      isTestData: false,
+      summary: `Synced ${ordersRes.orders.length} orders and ${invRes.inventory.length} inventory records.`,
+      startedAt: new Date(started),
+      completedAt: new Date(),
+    });
 
     return {
-      ordersSynced: 0,
+      ordersSynced: ordersRes.orders.length,
       productsSynced: 0,
-      inventorySynced: 0,
-      syncedAt: new Date().toISOString(),
-      durationMs: Date.now() - started,
+      inventorySynced: invRes.inventory.length,
+      syncedAt,
+      durationMs,
       mode: 'live',
-      warnings: ['Amazon account verified. Initial full order import will run on next scheduled cycle.'],
     };
   },
 };

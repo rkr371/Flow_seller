@@ -1,792 +1,831 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Store,
-  RefreshCw,
-  CheckCircle2,
   AlertTriangle,
-  XCircle,
-  ExternalLink,
-  ShieldCheck,
-  Lock,
-  ChevronDown,
-  ChevronUp,
-  FlaskConical,
-  Play,
   Check,
-  X,
+  CheckCircle2,
   Clock,
-  Layers,
-  ArrowRight,
-  Boxes,
-  ShoppingCart
+  Copy,
+  Database,
+  FlaskConical,
+  History,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Store,
+  Unplug,
+  XCircle,
 } from 'lucide-react';
 import {
-  AmazonConnectionStatus,
-  fetchAmazonStatusApi,
-  connectAmazonStoreApi,
-  disconnectAmazonStoreApi,
-  syncAmazonStoreApi,
-  runAmazonTestSuiteApi,
-  fetchAmazonAuthUrlApi
-} from '../services/api';
+  AmazonConnectionDTO,
+  AmazonEnvironment,
+  AmazonOverviewResponse,
+  AmazonRegion,
+  SandboxRunReport,
+  disconnectAmazonConnection,
+  fetchAmazonOAuthUrl,
+  fetchAmazonOverview,
+  runAmazonSandboxVerification,
+  syncAmazonConnection,
+  verifyAmazonConnection,
+} from '../services/amazonApi';
+
+function formatTimestamp(iso?: string): string {
+  if (!iso) return 'Never';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'Never';
+  return date.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function StatusLabel({
+  status,
+  flowStep,
+}: {
+  status: AmazonConnectionDTO['status'];
+  flowStep?: 'authorizing' | 'verifying' | null;
+}) {
+  const effective = flowStep || status;
+
+  switch (effective) {
+    case 'connected':
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          Connected
+        </span>
+      );
+    case 'authorizing':
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-700">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          Authorizing
+        </span>
+      );
+    case 'verifying':
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          Verifying
+        </span>
+      );
+    case 'expired':
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700">
+          <AlertTriangle className="w-3.5 h-3.5" />
+          Connection expired
+        </span>
+      );
+    case 'error':
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700">
+          <XCircle className="w-3.5 h-3.5" />
+          Needs attention
+        </span>
+      );
+    case 'disconnected':
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+          <Unplug className="w-3.5 h-3.5" />
+          Disconnected
+        </span>
+      );
+    default:
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+          Not connected
+        </span>
+      );
+  }
+}
 
 export const AmazonConnectionCard: React.FC = () => {
-  const [statusData, setStatusData] = useState<AmazonConnectionStatus>({
-    status: 'Connected',
-    sellerId: 'APEX_AMZ_IN_981',
-    marketplaceId: 'A21TJRUUN4KGV',
-    region: 'fe',
-    lastSyncTime: 'Today at 02:30 PM',
-    syncedOrdersCount: 52,
-    syncedInventoryCount: 12,
-    syncedProductsCount: 12,
-  });
+  const [activeEnv, setActiveEnv] = useState<AmazonEnvironment>('production');
+  const [overview, setOverview] = useState<AmazonOverviewResponse | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [selectedMarketplaceId, setSelectedMarketplaceId] = useState<string>('A21TJRUUN4KGV');
+  const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isSyncing, setIsSyncing] = useState<boolean>(false);
-  const [syncMessage, setSyncMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [showConnectModal, setShowConnectModal] = useState<boolean>(false);
-  const [showDisconnectModal, setShowDisconnectModal] = useState<boolean>(false);
-  const [showInstructions, setShowInstructions] = useState<boolean>(true);
-  const [showTestResults, setShowTestResults] = useState<boolean>(false);
-  const [testSuiteLoading, setTestSuiteLoading] = useState<boolean>(false);
-  const [testResults, setTestResults] = useState<any>(null);
-  const [connectTab, setConnectTab] = useState<'manual' | 'oauth' | 'demo'>('manual');
-  const [authUrlLoading, setAuthUrlLoading] = useState<boolean>(false);
-  const [authUrlData, setAuthUrlData] = useState<{ url: string; state: string } | null>(null);
+  const [flowStep, setFlowStep] = useState<'authorizing' | 'verifying' | null>(null);
+  const [busyConnectionId, setBusyConnectionId] = useState<string | null>(null);
+  const [sandboxLoading, setSandboxLoading] = useState<boolean>(false);
+  const [sandboxReport, setSandboxReport] = useState<SandboxRunReport | null>(null);
+  const [disconnectTarget, setDisconnectTarget] = useState<AmazonConnectionDTO | null>(null);
+  const [showHistory, setShowHistory] = useState<boolean>(false);
+  const [copiedCallback, setCopiedCallback] = useState<boolean>(false);
 
-  // Connection form state
-  const [connectForm, setConnectForm] = useState({
-    sellerId: 'APEX_AMZ_IN_981',
-    marketplaceId: 'A21TJRUUN4KGV',
-    region: 'fe' as 'na' | 'eu' | 'fe',
-    clientId: 'amzn1.application-oa2-client.sp-api-client-id',
-    clientSecret: 'amzn1.oa2-cs.v1.sp-api-client-secret-key',
-    refreshToken: 'Atzr|IwEBI_sample_refresh_token_amazon_spapi_2026',
-  });
-  const [connectError, setConnectError] = useState<string | null>(null);
+  const popupRef = useRef<Window | null>(null);
+  const pollRef = useRef<number | null>(null);
 
-  // Load status from backend
-  const refreshStatus = async () => {
-    setIsLoading(true);
+  const stopPolling = () => {
+    if (pollRef.current !== null) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  };
+
+  const loadOverview = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
-      const data = await fetchAmazonStatusApi();
-      if (data) setStatusData(data);
-    } catch (err) {
-      // Retain previous status state
+      const data = await fetchAmazonOverview();
+      setOverview(data);
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'Unable to load Amazon connection status.' });
     } finally {
       setIsLoading(false);
     }
-  };
-
-  useEffect(() => {
-    refreshStatus();
   }, []);
 
-  // Handle Sync Now
-  const handleSyncNow = async () => {
-    setIsSyncing(true);
-    setSyncMessage(null);
-    setStatusData((prev) => ({ ...prev, status: 'Syncing' }));
+  useEffect(() => {
+    void loadOverview();
+  }, [loadOverview]);
 
-    try {
-      const result = await syncAmazonStoreApi();
-      if (result.status === 'success') {
-        const demoNote = result.isDemoMode ? ' [Demo Mode Simulated]' : '';
-        setSyncMessage({
+  useEffect(() => {
+    const handleMessage = async (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (popupRef.current && event.source !== popupRef.current) return;
+
+      const data = event.data as {
+        type?: string;
+        marketplaceId?: string;
+        accountName?: string;
+        error?: string;
+      };
+
+      if (data?.marketplaceId && data.marketplaceId !== 'amazon') return;
+
+      if (data?.type === 'OAUTH_AUTH_SUCCESS') {
+        stopPolling();
+        popupRef.current = null;
+        setFlowStep('verifying');
+        await loadOverview(true);
+        setFlowStep(null);
+        setNotice({
           type: 'success',
-          text: `Sync completed in ${result.executionTimeMs}ms.${demoNote} (${result.importedOrders} orders, ${result.importedInventory} inventory items, ${result.importedProducts} products synchronized).`,
+          text: `${data.accountName || 'Amazon account'} verified and connected successfully.`,
         });
-      } else if (result.status === 'in_progress') {
-        setSyncMessage({
+      } else if (data?.type === 'OAUTH_AUTH_ERROR') {
+        stopPolling();
+        popupRef.current = null;
+        setFlowStep(null);
+        setNotice({
           type: 'error',
-          text: result.message || 'Synchronization is already active for this seller.',
+          text: data.error || 'Amazon authorization could not be completed.',
         });
-      } else {
-        setSyncMessage({
-          type: 'error',
-          text: result.error || result.errors?.[0] || 'Sync encountered an error. Please verify your Amazon credentials.',
-        });
+        await loadOverview(true);
       }
-      await refreshStatus();
-    } catch (err: any) {
-      setSyncMessage({
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      stopPolling();
+    };
+  }, [loadOverview]);
+
+  const selectedMarketplace = useMemo(() => {
+    return (
+      overview?.marketplaceCatalog.find((m) => m.marketplaceId === selectedMarketplaceId) || {
+        marketplaceId: 'A21TJRUUN4KGV',
+        name: 'Amazon.in',
+        country: 'India',
+        countryCode: 'IN',
+        currency: 'INR',
+        region: 'eu' as AmazonRegion,
+      }
+    );
+  }, [overview, selectedMarketplaceId]);
+
+  const visibleConnections = useMemo(() => {
+    if (!overview) return [];
+    return overview.connections.filter((c) => c.environment === activeEnv);
+  }, [overview, activeEnv]);
+
+  const visibleHistory = useMemo(() => {
+    if (!overview) return [];
+    return overview.syncHistory.filter((h) => h.environment === activeEnv);
+  }, [overview, activeEnv]);
+
+  const handleConnectAmazon = async (reconnectConnectionId?: string, overrideMarketplaceId?: string, overrideRegion?: AmazonRegion) => {
+    setNotice(null);
+
+    if (!overview?.productionConfig.configured) {
+      setNotice({
+        type: 'info',
+        text: `Production Amazon OAuth is awaiting developer approval credentials (${overview?.productionConfig.missing.join(', ') || 'AMAZON_APP_ID, AMAZON_CLIENT_ID, AMAZON_CLIENT_SECRET'}). Switch to Sandbox (TEST DATA) to test SP-API endpoints now.`,
+      });
+      return;
+    }
+
+    const width = 560;
+    const height = 720;
+    const left = window.screenX + Math.max(0, (window.outerWidth - width) / 2);
+    const top = window.screenY + Math.max(0, (window.outerHeight - height) / 2);
+
+    const popup = window.open(
+      'about:blank',
+      'amazon_spapi_oauth',
+      `width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,status=no`
+    );
+
+    if (!popup) {
+      setNotice({
         type: 'error',
-        text: err.message || 'Synchronization request failed. Check server connection.',
+        text: 'Popup was blocked by your browser. Please allow popups for this site and click Connect Amazon again.',
       });
-      setStatusData((prev) => ({ ...prev, status: 'Sync Failed', lastSyncError: err.message }));
-    } finally {
-      setIsSyncing(false);
+      return;
+    }
+
+    popupRef.current = popup;
+    setFlowStep('authorizing');
+
+    try {
+      const data = await fetchAmazonOAuthUrl({
+        marketplaceId: overrideMarketplaceId || selectedMarketplace.marketplaceId,
+        region: overrideRegion || selectedMarketplace.region,
+        reconnectConnectionId,
+      });
+
+      popup.location.href = data.url;
+
+      stopPolling();
+      pollRef.current = window.setInterval(() => {
+        if (!popupRef.current || popupRef.current.closed) {
+          stopPolling();
+          popupRef.current = null;
+          setFlowStep((prev) => (prev === 'authorizing' ? null : prev));
+          void loadOverview(true);
+        }
+      }, 650);
+    } catch (err: any) {
+      stopPolling();
+      try {
+        popup.close();
+      } catch {}
+      popupRef.current = null;
+      setFlowStep(null);
+      setNotice({ type: 'error', text: err?.message || 'Unable to start Amazon authorization.' });
     }
   };
 
-  // Safe Disconnect Handler (Clears credentials on server, preserves historical orders)
-  const handleConfirmDisconnect = async () => {
-    setShowDisconnectModal(false);
+  const handleRunSandboxTest = async () => {
+    setNotice(null);
+    setSandboxLoading(true);
     try {
-      await disconnectAmazonStoreApi();
-      await refreshStatus();
-      setSyncMessage({
+      const report = await runAmazonSandboxVerification();
+      setSandboxReport(report);
+      await loadOverview(true);
+      setNotice({
+        type: report.overallStatus === 'failed' ? 'error' : 'success',
+        text:
+          report.overallStatus === 'passed'
+            ? 'All Amazon Sandbox SP-API checks passed [TEST DATA].'
+            : report.overallStatus === 'partial'
+            ? 'Some Amazon Sandbox checks succeeded. Inspect details below [TEST DATA].'
+            : 'Amazon Sandbox checks failed. Verify your sandbox credentials and region.',
+      });
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'Sandbox verification failed.' });
+    } finally {
+      setSandboxLoading(false);
+    }
+  };
+
+  const handleVerify = async (conn: AmazonConnectionDTO) => {
+    setNotice(null);
+    setBusyConnectionId(conn.connectionId);
+    try {
+      await verifyAmazonConnection(conn.connectionId);
+      await loadOverview(true);
+      setNotice({
         type: 'success',
-        text: 'Amazon store disconnected successfully. All historical records remain intact in your database.',
+        text: `${conn.accountLabel} verified successfully.${conn.isTestData ? ' [TEST DATA]' : ''}`,
       });
     } catch (err: any) {
-      setSyncMessage({ type: 'error', text: err.message || 'Failed to disconnect.' });
-    }
-  };
-
-  // Fetch official Amazon OAuth Consent URL
-  const handleGetAuthUrl = async () => {
-    setAuthUrlLoading(true);
-    setConnectError(null);
-    try {
-      const data = await fetchAmazonAuthUrlApi();
-      setAuthUrlData(data);
-    } catch (err: any) {
-      setConnectError(err.message || 'Failed to generate Amazon authorization URL');
+      await loadOverview(true);
+      setNotice({ type: 'error', text: err?.message || 'Verification failed.' });
     } finally {
-      setAuthUrlLoading(false);
+      setBusyConnectionId(null);
     }
   };
 
-  // Handle Connect Submit
-  const handleConnectSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setConnectError(null);
-    setStatusData((prev) => ({ ...prev, status: 'Connecting' }));
-
+  const handleSync = async (conn: AmazonConnectionDTO) => {
+    setNotice(null);
+    setBusyConnectionId(conn.connectionId);
     try {
-      await connectAmazonStoreApi(connectForm);
-      setShowConnectModal(false);
-      await refreshStatus();
-      setSyncMessage({ type: 'success', text: 'Amazon SP-API connected with server-side encrypted credentials!' });
+      const res = await syncAmazonConnection(conn.connectionId);
+      if (res.report) setSandboxReport(res.report);
+      await loadOverview(true);
+      setNotice({
+        type: 'success',
+        text: res.isTestData
+          ? 'Sandbox sync completed [TEST DATA].'
+          : `Synced ${res.ordersCount ?? 0} order(s) and ${res.inventoryCount ?? 0} inventory record(s).`,
+      });
     } catch (err: any) {
-      setConnectError(err.message || 'Connection failed.');
-      setStatusData((prev) => ({ ...prev, status: 'Not Connected' }));
-    }
-  };
-
-  // Handle Run Automated SP-API Tests
-  const handleRunTests = async () => {
-    setTestSuiteLoading(true);
-    setShowTestResults(true);
-    try {
-      const report = await runAmazonTestSuiteApi();
-      setTestResults(report);
-    } catch (err: any) {
-      alert(`Test suite failed to execute: ${err.message}`);
+      await loadOverview(true);
+      setNotice({ type: 'error', text: err?.message || 'Sync failed.' });
     } finally {
-      setTestSuiteLoading(false);
+      setBusyConnectionId(null);
     }
   };
 
-  // Render Status Badge
-  const renderBadge = () => {
-    switch (statusData.status) {
-      case 'Connected':
-        return (
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              Connected
-            </span>
-            {statusData.isDemoMode && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-                Demo Mode (Simulated)
-              </span>
-            )}
-          </div>
-        );
-      case 'Syncing':
-        return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            Pending (Syncing...)
-          </span>
-        );
-      case 'Connecting':
-        return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            Pending (Connecting...)
-          </span>
-        );
-      case 'Sync Failed':
-        return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
-            <XCircle className="w-3.5 h-3.5" />
-            Error (Sync Failed)
-          </span>
-        );
-      case 'Disconnected':
-        return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 border border-gray-300">
-            <X className="w-3.5 h-3.5" />
-            Disconnected
-          </span>
-        );
-      case 'Not Connected':
-      default:
-        return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 border border-gray-300">
-            <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
-            Disconnected
-          </span>
-        );
+  const handleConfirmDisconnect = async () => {
+    if (!disconnectTarget) return;
+    setBusyConnectionId(disconnectTarget.connectionId);
+    setNotice(null);
+    try {
+      await disconnectAmazonConnection(disconnectTarget.connectionId);
+      setDisconnectTarget(null);
+      await loadOverview(true);
+      setNotice({
+        type: 'info',
+        text: 'Amazon account disconnected and stored refresh token cleared. Historical synced data is preserved.',
+      });
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'Could not disconnect account.' });
+    } finally {
+      setBusyConnectionId(null);
     }
   };
 
-  const isConnected = statusData.status === 'Connected' || statusData.status === 'Syncing';
+  const handleCopyCallback = async () => {
+    const url = overview?.callbackUrl || `${window.location.origin}/auth/callback`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedCallback(true);
+      window.setTimeout(() => setCopiedCallback(false), 2000);
+    } catch {}
+  };
+
+  if (isLoading && !overview) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-8 flex items-center justify-center gap-2.5 text-sm text-slate-500">
+        <Loader2 className="w-4 h-4 animate-spin text-slate-400" />
+        <span>Loading Amazon SP-API connections...</span>
+      </div>
+    );
+  }
 
   return (
-    <div className="bg-white border border-gray-200 rounded-xl shadow-xs overflow-hidden">
-      {/* Card Header */}
-      <div className="p-5 sm:p-6 border-b border-gray-100">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-11 h-11 rounded-xl bg-[#232F3E] text-white flex items-center justify-center font-bold text-lg shadow-xs shrink-0">
-              <span className="text-[#FF9900]">a</span>
-            </div>
-            <div>
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <h3 className="text-base font-bold text-gray-900">Amazon Selling Partner API (SP-API)</h3>
-                {renderBadge()}
-              </div>
-              <p className="text-xs text-gray-500 mt-1">
-                Official secure REST API integration for automated order retrieval, catalog mapping, and multi-warehouse FBA/FBM inventory.
-              </p>
-            </div>
+    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      {/* Header */}
+      <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-[#232F3E] text-[#FF9900] flex items-center justify-center font-extrabold text-lg shrink-0 select-none">
+            a
           </div>
-
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0 pt-2 sm:pt-0">
-            <button
-              type="button"
-              onClick={handleRunTests}
-              disabled={testSuiteLoading}
-              className="inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-medium transition-colors cursor-pointer min-h-[38px] sm:min-h-0"
-              title="Execute automated SP-API test suite with mocked responses"
-            >
-              <FlaskConical className="w-3.5 h-3.5" />
-              <span>{testSuiteLoading ? 'Testing...' : 'Run SP-API Tests'}</span>
-            </button>
-
-            {isConnected ? (
-              <>
-                <button
-                  type="button"
-                  onClick={handleSyncNow}
-                  disabled={isSyncing}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-60 min-h-[38px] sm:min-h-0"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                  <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowDisconnectModal(true)}
-                  className="px-3 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-medium transition-colors cursor-pointer min-h-[38px] sm:min-h-0"
-                >
-                  Disconnect Amazon
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowConnectModal(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FF9900] hover:bg-[#e88b00] text-gray-900 text-xs font-bold shadow-xs transition-colors cursor-pointer min-h-[38px] sm:min-h-0"
-              >
-                <span>Connect Amazon</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Amazon Selling Partner (SP-API)</h2>
+            <p className="text-xs text-slate-500">
+              Multi-seller OAuth connection manager — no manual API keys or seller passwords required.
+            </p>
           </div>
         </div>
 
-        {/* Sync message feedback */}
-        {syncMessage && (
-          <div
-            className={`mt-4 p-3 rounded-lg text-xs flex items-start gap-2 ${
-              syncMessage.type === 'success'
-                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                : 'bg-rose-50 text-rose-800 border border-rose-200'
+        {/* Strict Environment Switcher */}
+        <div className="inline-flex rounded-lg bg-slate-100 p-1 self-start sm:self-auto" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeEnv === 'production'}
+            onClick={() => {
+              setActiveEnv('production');
+              setNotice(null);
+            }}
+            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              activeEnv === 'production'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            {syncMessage.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            Production (Live)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeEnv === 'sandbox'}
+            onClick={() => {
+              setActiveEnv('sandbox');
+              setNotice(null);
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              activeEnv === 'sandbox'
+                ? 'bg-amber-500 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FlaskConical className="w-3.5 h-3.5" />
+            Sandbox (Test Data)
+          </button>
+        </div>
+      </div>
+
+      <div className="p-5 space-y-5">
+        {/* Persistence Notice */}
+        {overview && !overview.persistedInMongo && (
+          <div className="px-3.5 py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
+            <Database className="w-4 h-4 shrink-0" />
+            <span>
+              MongoDB Atlas is not connected yet (<span className="font-mono font-semibold">MONGODB_URI</span> missing). Connections shown here are temporary until MongoDB Atlas is configured.
+            </span>
+          </div>
+        )}
+
+        {/* Active Feedback Banner */}
+        {notice && (
+          <div
+            className={`px-3.5 py-2.5 rounded-lg border text-xs flex items-start gap-2 ${
+              notice.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : notice.type === 'error'
+                ? 'bg-rose-50 border-rose-200 text-rose-800'
+                : 'bg-sky-50 border-sky-200 text-sky-800'
+            }`}
+          >
+            {notice.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : notice.type === 'error' ? (
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             ) : (
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
             )}
-            <div className="flex-1">
-              <span className="font-medium">{syncMessage.text}</span>
-              {syncMessage.type === 'error' && (
-                <div className="mt-1">
-                  <button
-                    onClick={handleSyncNow}
-                    className="underline text-rose-700 font-semibold hover:text-rose-900 cursor-pointer"
+            <span className="leading-relaxed">{notice.text}</span>
+          </div>
+        )}
+
+        {/* Live Flow Indicator */}
+        {flowStep && (
+          <div className="px-4 py-3 rounded-lg bg-sky-50 border border-sky-200 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-sm font-medium text-sky-900">
+              <Loader2 className="w-4 h-4 animate-spin text-sky-600" />
+              <span>
+                {flowStep === 'authorizing'
+                  ? 'Authorizing — complete sign-in and approval in the Amazon Seller Central popup.'
+                  : 'Verifying your authorized Amazon Seller Central account...'}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* ----------------- PRODUCTION TAB ----------------- */}
+        {activeEnv === 'production' ? (
+          <div className="space-y-4">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 p-4 rounded-lg bg-slate-50 border border-slate-200">
+              <div className="space-y-2 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-slate-900">
+                    Connect a Live Amazon Seller Account
+                  </span>
+                  {overview?.productionConfig.configured ? (
+                    <span className="text-xs font-medium text-emerald-700">OAuth ready</span>
+                  ) : (
+                    <span className="text-xs font-medium text-amber-700">
+                      Awaiting public developer approval
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  You will be redirected to Amazon’s official Seller Central approval page to sign in directly. We never ask for your password, OTP, or API keys.
+                </p>
+
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+                  <label htmlFor="amz-marketplace-select" className="text-xs font-medium text-slate-600">
+                    Primary marketplace:
+                  </label>
+                  <select
+                    id="amz-marketplace-select"
+                    value={selectedMarketplaceId}
+                    onChange={(e) => setSelectedMarketplaceId(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
                   >
-                    Retry Synchronization
+                    {(overview?.marketplaceCatalog || []).map((m) => (
+                      <option key={m.marketplaceId} value={m.marketplaceId}>
+                        {m.country} — {m.name} ({m.region.toUpperCase()})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleConnectAmazon()}
+                disabled={flowStep !== null}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#232F3E] hover:bg-[#1a2430] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                {flowStep === 'authorizing' ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-[#FF9900]" />
+                    Authorizing...
+                  </>
+                ) : flowStep === 'verifying' ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-[#FF9900]" />
+                    Verifying...
+                  </>
+                ) : (
+                  <>
+                    <Store className="w-4 h-4 text-[#FF9900]" />
+                    Connect Amazon
+                  </>
+                )}
+              </button>
+            </div>
+
+            {!overview?.productionConfig.configured && (
+              <div className="text-xs text-slate-600 border border-slate-200 rounded-lg p-3.5 space-y-2 bg-white">
+                <p className="font-semibold text-slate-800">
+                  Production OAuth setup pending approval
+                </p>
+                <p>
+                  Once Amazon approves your public developer profile, add{' '}
+                  <span className="font-mono font-semibold">AMAZON_APP_ID</span>,{' '}
+                  <span className="font-mono font-semibold">AMAZON_CLIENT_ID</span>, and{' '}
+                  <span className="font-mono font-semibold">AMAZON_CLIENT_SECRET</span> in Settings &gt; Secrets. India (<span className="font-mono">amazon.in</span>) automatically routes to the official <span className="font-mono">eu</span> SP-API region.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-slate-500">Registered callback URL:</span>
+                  <code className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-[11px] break-all">
+                    {overview?.callbackUrl || `${window.location.origin}/auth/callback`}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={handleCopyCallback}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                  >
+                    {copiedCallback ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedCallback ? 'Copied' : 'Copy'}
                   </button>
                 </div>
-              )}
+              </div>
+            )}
+          </div>
+        ) : (
+          /* ----------------- SANDBOX TAB ----------------- */
+          <div className="space-y-4">
+            <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <FlaskConical className="w-4 h-4 text-amber-700" />
+                  <span className="text-sm font-semibold text-amber-950">
+                    Isolated Amazon SP-API Sandbox — TEST DATA
+                  </span>
+                </div>
+                <p className="text-xs text-amber-900/80 leading-relaxed">
+                  Calls official Amazon Sandbox endpoints only (<span className="font-mono">{overview?.sandboxConfig.endpoint}</span>). Never mixes with production credentials or shows as a live seller connection.
+                </p>
+                {overview && !overview.sandboxConfig.configured && (
+                  <p className="text-xs text-rose-700 font-medium pt-1">
+                    Missing server secrets: <span className="font-mono">{overview.sandboxConfig.missing.join(', ')}</span>
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleRunSandboxTest}
+                disabled={sandboxLoading || !overview?.sandboxConfig.configured}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                {sandboxLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Testing Sandbox...
+                  </>
+                ) : (
+                  <>
+                    <FlaskConical className="w-4 h-4" />
+                    Run Sandbox Test
+                  </>
+                )}
+              </button>
             </div>
+
+            {sandboxReport && (
+              <div className="border border-amber-200 rounded-lg overflow-hidden">
+                <div className="px-4 py-2.5 bg-amber-100/70 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-amber-950">
+                    TEST DATA — Sandbox Report ({sandboxReport.overallStatus.toUpperCase()})
+                  </span>
+                  <span className="text-amber-900/80 font-mono">
+                    {sandboxReport.sandboxEndpoint} · {sandboxReport.marketplaceId}
+                  </span>
+                </div>
+                <div className="divide-y divide-slate-200">
+                  {sandboxReport.operations.map((op) => (
+                    <div key={op.operation} className="px-4 py-3 text-xs space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-slate-800">{op.operation}</span>
+                        <span
+                          className={`font-semibold ${
+                            op.status === 'passed' ? 'text-emerald-700' : 'text-rose-700'
+                          }`}
+                        >
+                          {op.status === 'passed' ? 'PASSED' : 'FAILED'} · {op.durationMs}ms
+                        </span>
+                      </div>
+                      <p className="text-slate-600">{op.summary}</p>
+                      {op.error && <p className="text-rose-700 font-medium">{op.error}</p>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
-      </div>
 
-      {/* Connection Metadata / Details */}
-      {isConnected ? (
-        <div className="p-5 sm:p-6 bg-gray-50/50 space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-white p-3 rounded-lg border border-gray-200/80">
-              <span className="text-[11px] text-gray-500 font-medium block">Seller / Merchant ID</span>
-              <span className="text-xs font-bold text-gray-900 mt-0.5 block truncate">
-                {statusData.sellerId || 'APEX_AMZ_IN_981'}
-              </span>
-            </div>
-            <div className="bg-white p-3 rounded-lg border border-gray-200/80">
-              <span className="text-[11px] text-gray-500 font-medium block">Marketplace</span>
-              <span className="text-xs font-bold text-gray-900 mt-0.5 block truncate">
-                Amazon India ({statusData.marketplaceId || 'A21TJRUUN4KGV'})
-              </span>
-            </div>
-            <div className="bg-white p-3 rounded-lg border border-gray-200/80">
-              <span className="text-[11px] text-gray-500 font-medium block">Last Successful Sync</span>
-              <span className="text-xs font-bold text-gray-900 mt-0.5 block truncate">
-                {statusData.lastSyncTime || 'Just now'}
-              </span>
-            </div>
-            <div className="bg-white p-3 rounded-lg border border-gray-200/80">
-              <span className="text-[11px] text-gray-500 font-medium block">Records Synchronized</span>
-              <span className="text-xs font-bold text-indigo-600 mt-0.5 block truncate">
-                {statusData.syncedOrdersCount || 52} Orders • {statusData.syncedInventoryCount || 12} SKUs
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between text-xs text-gray-500 pt-1">
-            <div className="flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              <span>Tokens encrypted server-side with AES-256-GCM. Passwords never requested.</span>
-            </div>
-            <span className="text-[11px] font-medium text-gray-400">Rate limit: 0.5 req/sec (Orders v0) with automatic 429 backoff</span>
-          </div>
-        </div>
-      ) : (
-        <div className="p-5 sm:p-6 bg-gray-50/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-gray-100 flex items-center justify-center text-gray-500">
-              <Lock className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-gray-800">
-                {statusData.status === 'Disconnected' ? 'Store is currently disconnected' : 'No active Amazon SP-API connection'}
-              </p>
-              <p className="text-[11px] text-gray-500 mt-0.5">
-                Connect your Amazon Seller Central developer credentials or OAuth consent to sync real orders and inventory.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowConnectModal(true)}
-            className="px-3.5 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
-          >
-            Configure Credentials
-          </button>
-        </div>
-      )}
-
-      {/* 4-Step Connection Instructions Accordion / Guide */}
-      <div className="border-t border-gray-200 bg-gray-50/70 p-5 sm:p-6 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0" />
-            <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider">
-              Amazon Selling Partner API (SP-API) Connection Guide
-            </h4>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowInstructions(!showInstructions)}
-            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
-          >
-            <span>{showInstructions ? 'Hide Guide' : 'Show Guide'}</span>
-            {showInstructions ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
-        </div>
-
-        {showInstructions && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1 text-xs">
-            <div className="bg-white p-3.5 rounded-lg border border-gray-200 space-y-1.5 shadow-2xs">
-              <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-[11px]">1</span>
-              <p className="font-bold text-gray-900">Developer Profile</p>
-              <p className="text-[11px] text-gray-500 leading-relaxed">
-                Log into Amazon Seller Central &gt; Partner Network &gt; Develop Apps. Register your developer profile requesting Orders, Inventory, and Product Listing roles.
-              </p>
-            </div>
-            <div className="bg-white p-3.5 rounded-lg border border-gray-200 space-y-1.5 shadow-2xs">
-              <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-[11px]">2</span>
-              <p className="font-bold text-gray-900">LWA Credentials</p>
-              <p className="text-[11px] text-gray-500 leading-relaxed">
-                Create a private or draft SP-API App to obtain your Login with Amazon (LWA) Client ID and LWA Client Secret.
-              </p>
-            </div>
-            <div className="bg-white p-3.5 rounded-lg border border-gray-200 space-y-1.5 shadow-2xs">
-              <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-[11px]">3</span>
-              <p className="font-bold text-gray-900">OAuth / Refresh Token</p>
-              <p className="text-[11px] text-gray-500 leading-relaxed">
-                Authorize your store through Amazon OAuth consent or self-authorization in Seller Central to generate your permanent LWA Refresh Token.
-              </p>
-            </div>
-            <div className="bg-white p-3.5 rounded-lg border border-gray-200 space-y-1.5 shadow-2xs">
-              <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-[11px]">4</span>
-              <p className="font-bold text-gray-900">Encrypted Cloud Sync</p>
-              <p className="text-[11px] text-gray-500 leading-relaxed">
-                Utraj Seller Desk securely stores tokens encrypted with AES-256-GCM. Orders, catalog items, and stock synchronize incrementally with rate-limit backoff.
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Automated SP-API Verification Test Suite Drawer */}
-      {showTestResults && (
-        <div className="border-t border-purple-200 bg-purple-50/30 p-5 sm:p-6 animate-in fade-in">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <FlaskConical className="w-4 h-4 text-purple-700" />
-              <h4 className="text-xs font-bold text-purple-900 uppercase tracking-wide">
-                Automated SP-API Verification Test Suite
-              </h4>
-              {testResults && (
-                <span className="text-[11px] px-2 py-0.5 rounded font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                  {testResults.passedTests} / {testResults.totalTests} Passed
-                </span>
-              )}
-            </div>
+        {/* ----------------- CONNECTED ACCOUNTS LIST ----------------- */}
+        <div className="space-y-3 pt-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900">
+              {activeEnv === 'sandbox'
+                ? 'Sandbox Test Records (TEST DATA)'
+                : 'Connected Amazon Seller Accounts'}
+            </h3>
             <button
-              onClick={() => setShowTestResults(false)}
-              className="text-gray-400 hover:text-gray-600 p-1 rounded cursor-pointer"
+              type="button"
+              onClick={() => setShowHistory((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <History className="w-3.5 h-3.5" />
+              {showHistory ? 'Hide sync history' : 'Sync history'}
             </button>
           </div>
 
-          {testSuiteLoading ? (
-            <div className="py-6 flex flex-col items-center justify-center text-xs text-purple-700 gap-2">
-              <RefreshCw className="w-5 h-5 animate-spin" />
-              <span>Running automated test assertions with mocked SP-API responses...</span>
+          {visibleConnections.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
+              {activeEnv === 'sandbox'
+                ? 'No Sandbox verification run yet. Configure AMAZON_SANDBOX_* secrets and click Run Sandbox Test.'
+                : 'No live Amazon seller account connected yet.'}
             </div>
-          ) : testResults ? (
-            <div className="space-y-2">
-              {testResults.tests.map((t: any) => (
-                <div
-                  key={t.id}
-                  className="p-3 bg-white border border-purple-100 rounded-lg flex items-start justify-between gap-3 text-xs"
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-gray-900">{t.name}</span>
-                      <span className="text-[10px] text-gray-400">({t.durationMs}ms)</span>
-                    </div>
-                    <p className="text-[11px] text-gray-500">{t.description}</p>
-                    <p className="text-[11px] font-mono text-purple-800 mt-1">{t.details}</p>
-                  </div>
-                  <span
-                    className={`shrink-0 inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded ${
-                      t.passed
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : 'bg-rose-50 text-rose-700 border border-rose-200'
+          ) : (
+            <div className="space-y-3">
+              {visibleConnections.map((conn) => {
+                const isBusy = busyConnectionId === conn.connectionId;
+                return (
+                  <div
+                    key={conn.connectionId}
+                    className={`rounded-lg border p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+                      conn.isTestData ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200 bg-white'
                     }`}
                   >
-                    {t.passed ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-rose-600" />}
-                    {t.passed ? 'PASSED' : 'FAILED'}
-                  </span>
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="text-sm font-semibold text-slate-900 truncate">
+                          {conn.accountLabel}
+                        </span>
+                        <StatusLabel
+                          status={conn.status}
+                          flowStep={isBusy && conn.status === 'verifying' ? 'verifying' : null}
+                        />
+                        {conn.isTestData && (
+                          <span className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                            TEST DATA
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                        <span>
+                          Seller ID: <strong className="font-mono text-slate-700">{conn.amazonSellerId}</strong>
+                        </span>
+                        <span>
+                          Region: <strong className="uppercase text-slate-700">{conn.region}</strong>
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          Last synchronization: <strong className="text-slate-700">{formatTimestamp(conn.lastSyncAt)}</strong>
+                        </span>
+                      </div>
+
+                      {conn.lastSyncError && (
+                        <p className="text-xs text-rose-700 pt-0.5">{conn.lastSyncError}</p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {(conn.status === 'expired' || conn.status === 'error' || conn.status === 'disconnected') &&
+                        conn.environment === 'production' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleConnectAmazon(
+                                conn.connectionId,
+                                conn.marketplaceIds[0],
+                                conn.region
+                              )
+                            }
+                            disabled={isBusy || flowStep !== null}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#232F3E] hover:bg-[#1a2430] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            Reconnect
+                          </button>
+                        )}
+
+                      {conn.status !== 'disconnected' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleVerify(conn)}
+                            disabled={isBusy}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                            Verify
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleSync(conn)}
+                            disabled={isBusy}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                            Sync now
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setDisconnectTarget(conn)}
+                            disabled={isBusy}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            <Unplug className="w-3.5 h-3.5" />
+                            Disconnect
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Sync History */}
+          {showHistory && (
+            <div className="border border-slate-200 rounded-lg overflow-hidden mt-3">
+              <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
+                Recent synchronization history ({activeEnv === 'sandbox' ? 'SANDBOX TEST DATA' : 'PRODUCTION'})
+              </div>
+              {visibleHistory.length === 0 ? (
+                <div className="px-4 py-4 text-xs text-slate-500">No synchronization events recorded yet.</div>
+              ) : (
+                <div className="divide-y divide-slate-200 max-h-60 overflow-y-auto">
+                  {visibleHistory.map((item) => (
+                    <div key={item.syncId} className="px-4 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                      <div className="space-y-0.5">
+                        <span className="font-semibold text-slate-800">{item.operation}</span>
+                        {item.isTestData && (
+                          <span className="ml-2 text-[10px] font-bold text-amber-700">TEST DATA</span>
+                        )}
+                        <p className="text-slate-600">{item.summary || item.error || 'Completed'}</p>
+                      </div>
+                      <div className="text-slate-500 whitespace-nowrap">
+                        <span className={item.status === 'success' ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-semibold'}>
+                          {item.status}
+                        </span>{' '}
+                        · {formatTimestamp(item.startedAt)}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
-          ) : null}
+          )}
         </div>
-      )}
+      </div>
 
-      {/* Safe Disconnect Confirmation Modal */}
-      {showDisconnectModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 shrink-0">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-gray-900">Disconnect Amazon Store?</h3>
-                <p className="text-xs text-gray-500">Confirm Amazon SP-API disconnection</p>
-              </div>
-            </div>
-
-            <div className="p-3.5 bg-amber-50/80 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-2">
-              <p className="font-semibold text-amber-950">Data Preservation Guarantee:</p>
-              <p>• Your encrypted Amazon SP-API credentials, client secrets, and refresh tokens will be securely purged from server memory.</p>
-              <p>• <strong>Historical records are preserved:</strong> All previously synchronized Amazon orders, products, and inventory history remain intact in your Utraj Seller Desk database for continuous accounting and reporting.</p>
-              <p>• You can reconnect at any time without duplicate records or data loss.</p>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-1">
+      {/* Disconnect Confirmation Modal */}
+      {disconnectTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-md w-full p-5 space-y-4">
+            <h3 className="text-base font-semibold text-slate-900">Disconnect Amazon Account?</h3>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              This removes the stored authorization token for <strong>{disconnectTarget.accountLabel}</strong>. Your historical orders and sync logs will stay preserved.
+            </p>
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setShowDisconnectModal(false)}
-                className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 text-xs font-semibold cursor-pointer"
+                onClick={() => setDisconnectTarget(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={handleConfirmDisconnect}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold shadow-xs cursor-pointer"
+                onClick={() => void handleConfirmDisconnect()}
+                disabled={busyConnectionId === disconnectTarget.connectionId}
+                className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                Confirm Disconnect
+                Disconnect Account
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Connect Store Modal */}
-      {showConnectModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#232F3E] text-[#FF9900] flex items-center justify-center font-bold text-sm">
-                  a
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-gray-900">Connect Amazon Selling Partner API</h3>
-                  <p className="text-xs text-gray-500">Official developer credentials & LWA authorization</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowConnectModal(false)}
-                className="text-gray-400 hover:text-gray-600 p-1 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Connection Mode Tabs */}
-            <div className="flex border-b border-gray-200 bg-gray-50/80 p-1 rounded-lg text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setConnectTab('manual')}
-                className={`flex-1 py-1.5 rounded text-center transition-all cursor-pointer ${
-                  connectTab === 'manual'
-                    ? 'bg-white text-indigo-600 shadow-2xs'
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                Direct Credentials
-              </button>
-              <button
-                type="button"
-                onClick={() => setConnectTab('oauth')}
-                className={`flex-1 py-1.5 rounded text-center transition-all cursor-pointer ${
-                  connectTab === 'oauth'
-                    ? 'bg-white text-indigo-600 shadow-2xs'
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                OAuth 2.0 Consent
-              </button>
-              <button
-                type="button"
-                onClick={() => setConnectTab('demo')}
-                className={`flex-1 py-1.5 rounded text-center transition-all cursor-pointer ${
-                  connectTab === 'demo'
-                    ? 'bg-white text-amber-700 shadow-2xs'
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                Demo Test Mode
-              </button>
-            </div>
-
-            {connectError && (
-              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                <span>{connectError}</span>
-              </div>
-            )}
-
-            {/* OAuth Tab Panel */}
-            {connectTab === 'oauth' && (
-              <div className="p-4 bg-indigo-50/60 border border-indigo-100 rounded-xl space-y-3 text-xs">
-                <div className="flex items-center gap-2">
-                  <ExternalLink className="w-4 h-4 text-indigo-600" />
-                  <span className="font-bold text-indigo-950">Amazon Appstore 1-Click Authorization</span>
-                </div>
-                <p className="text-gray-600 leading-relaxed">
-                  Generate an official CSRF-protected authorization link for your published or draft Seller Central SP-API App. Clicking will redirect you to Seller Central to review permissions and authorize Utraj Seller Desk.
-                </p>
-
-                {authUrlData ? (
-                  <div className="space-y-2 pt-1">
-                    <div className="p-2.5 bg-white border border-indigo-200 rounded-lg font-mono text-[11px] break-all text-indigo-900">
-                      {authUrlData.url}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={authUrlData.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FF9900] hover:bg-[#e88b00] text-gray-900 font-bold rounded-lg transition-colors cursor-pointer text-xs"
-                      >
-                        <span>Open Amazon Consent Screen</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                      <span className="text-[11px] text-gray-500">CSRF state nonce active</span>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleGetAuthUrl}
-                    disabled={authUrlLoading}
-                    className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg shadow-2xs transition-colors cursor-pointer text-xs flex items-center gap-1.5"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${authUrlLoading ? 'animate-spin' : ''}`} />
-                    <span>{authUrlLoading ? 'Generating Consent Link...' : 'Generate Amazon Authorization URL'}</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Demo Mode Tab Panel */}
-            {connectTab === 'demo' && (
-              <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-xl space-y-3 text-xs">
-                <div className="flex items-center gap-2">
-                  <FlaskConical className="w-4 h-4 text-amber-700" />
-                  <span className="font-bold text-amber-950">Pre-fill Demo Mode Credentials</span>
-                </div>
-                <p className="text-amber-900 leading-relaxed">
-                  Ideal for testing Utraj Seller Desk's multi-channel dashboard, inventory alerts, and order management before your Amazon Seller Central Developer Profile is fully approved.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConnectForm({
-                      sellerId: 'APEX_AMZ_IN_981',
-                      marketplaceId: 'A21TJRUUN4KGV',
-                      region: 'fe',
-                      clientId: 'amzn1.application-oa2-client.demo-id-9812',
-                      clientSecret: 'amzn1.oa2-cs.v1.demo-secret-key-44120',
-                      refreshToken: 'Atzr|IwEBI_demo_sample_refresh_token_spapi',
-                    });
-                    setConnectTab('manual');
-                  }}
-                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg shadow-2xs transition-colors cursor-pointer text-xs"
-                >
-                  Load Demo Credentials into Form
-                </button>
-              </div>
-            )}
-
-            <div className="p-3 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-600 space-y-1">
-              <p className="font-semibold text-gray-800">Security Guarantee:</p>
-              <p>• Utraj Seller Desk never asks for or stores your Amazon password.</p>
-              <p>• Credentials are encrypted using AES-256-GCM and stored only on the backend.</p>
-            </div>
-
-            <form onSubmit={handleConnectSubmit} className="space-y-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-medium text-gray-700 mb-1">Seller / Merchant ID</label>
-                  <input
-                    type="text"
-                    required
-                    value={connectForm.sellerId}
-                    onChange={(e) => setConnectForm({ ...connectForm, sellerId: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-2 focus:ring-indigo-500"
-                    placeholder="e.g. A2XXXXXXX"
-                  />
-                </div>
-                <div>
-                  <label className="block font-medium text-gray-700 mb-1">Region</label>
-                  <select
-                    value={connectForm.region}
-                    onChange={(e) => setConnectForm({ ...connectForm, region: e.target.value as any })}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="fe">Far East / India (sellingpartnerapi-fe)</option>
-                    <option value="na">North America (sellingpartnerapi-na)</option>
-                    <option value="eu">Europe (sellingpartnerapi-eu)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-medium text-gray-700 mb-1">Marketplace ID</label>
-                <input
-                  type="text"
-                  required
-                  value={connectForm.marketplaceId}
-                  onChange={(e) => setConnectForm({ ...connectForm, marketplaceId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-2 focus:ring-indigo-500"
-                  placeholder="A21TJRUUN4KGV"
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-gray-700 mb-1">LWA Client ID</label>
-                <input
-                  type="text"
-                  required
-                  value={connectForm.clientId}
-                  onChange={(e) => setConnectForm({ ...connectForm, clientId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 font-mono focus:ring-2 focus:ring-indigo-500"
-                  placeholder="amzn1.application-oa2-client.xxxx"
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-gray-700 mb-1">LWA Client Secret</label>
-                <input
-                  type="password"
-                  required
-                  value={connectForm.clientSecret}
-                  onChange={(e) => setConnectForm({ ...connectForm, clientSecret: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 font-mono focus:ring-2 focus:ring-indigo-500"
-                  placeholder="amzn1.oa2-cs.v1.xxxx"
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-gray-700 mb-1">LWA Refresh Token</label>
-                <textarea
-                  rows={2}
-                  required
-                  value={connectForm.refreshToken}
-                  onChange={(e) => setConnectForm({ ...connectForm, refreshToken: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs text-gray-900 font-mono focus:ring-2 focus:ring-indigo-500"
-                  placeholder="Atzr|IwEBI..."
-                />
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setShowConnectModal(false)}
-                  className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 text-xs font-medium cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-[#FF9900] hover:bg-[#e88b00] text-gray-900 rounded-lg text-xs font-bold shadow-xs cursor-pointer"
-                >
-                  Save & Connect
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

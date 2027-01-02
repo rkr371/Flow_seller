@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ChevronDown, ChevronUp, Zap } from 'lucide-react';
+import { Zap } from 'lucide-react';
 import { AmazonConnectionCard } from './AmazonConnectionCard';
 import { MarketplaceConnectionsDashboard } from './marketplace/MarketplaceConnectionsDashboard';
 import { MarketplaceDetailView } from './marketplace/MarketplaceDetailView';
@@ -18,7 +18,6 @@ export const MarketplacesView: React.FC<MarketplacesViewProps> = ({
     'amazon' | 'flipkart' | 'meesho' | 'shopify' | null
   >(initialMarketplace || null);
   const [isSharedPublisherOpen, setIsSharedPublisherOpen] = useState<boolean>(false);
-  const [showAdvancedAmazonPanel, setShowAdvancedAmazonPanel] = useState<boolean>(false);
 
   useEffect(() => {
     if (initialMarketplace) {
@@ -76,26 +75,9 @@ export const MarketplacesView: React.FC<MarketplacesViewProps> = ({
         onOpenSharedPublisher={() => setIsSharedPublisherOpen(true)}
       />
 
-      {/* Optional Advanced Amazon SP-API Diagnostics (collapsed by default so shop owners never see API keys) */}
-      <div className="border-t border-slate-200 pt-4">
-        <button
-          type="button"
-          onClick={() => setShowAdvancedAmazonPanel((prev) => !prev)}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 cursor-pointer"
-        >
-          <span>Advanced Amazon SP-API diagnostics</span>
-          {showAdvancedAmazonPanel ? (
-            <ChevronUp className="w-3.5 h-3.5" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5" />
-          )}
-        </button>
-
-        {showAdvancedAmazonPanel && (
-          <div className="mt-4">
-            <AmazonConnectionCard />
-          </div>
-        )}
+      {/* Multi-Seller Amazon SP-API Connections & Sandbox Panel */}
+      <div className="border-t border-slate-200 pt-5">
+        <AmazonConnectionCard />
       </div>
 
       {/* Shared Product Workflow Modal */}

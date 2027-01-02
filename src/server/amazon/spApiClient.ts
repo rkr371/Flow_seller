@@ -1,13 +1,15 @@
 import {
+  AmazonEnvironment,
   AmazonRegion,
-  SP_API_REGION_ENDPOINTS,
   AmazonOrder,
   AmazonOrderItem,
   AmazonInventorySummary,
   AmazonCatalogItem,
 } from './types.ts';
+import { getSpApiBaseUrl, SP_API_LWA_TOKEN_ENDPOINT } from './config.ts';
 
 export interface SpApiClientConfig {
+  environment: AmazonEnvironment;
   clientId: string;
   clientSecret: string;
   refreshToken: string;
@@ -25,50 +27,48 @@ export class SpApiClient {
     this.config = config;
   }
 
+  public getEnvironment(): AmazonEnvironment {
+    return this.config.environment;
+  }
+
+  public getBaseUrl(): string {
+    return getSpApiBaseUrl(this.config.environment, this.config.region);
+  }
+
   /**
    * Sanitized log output removing sensitive tokens, secrets, or keys.
    */
-  private log(message: string, meta?: any) {
+  private log(message: string, meta?: Record<string, unknown>) {
     const timestamp = new Date().toISOString();
+    const envTag = this.config.environment.toUpperCase();
     if (meta) {
       const sanitized = { ...meta };
-      delete sanitized.clientId;
-      delete sanitized.clientSecret;
-      delete sanitized.refreshToken;
-      delete sanitized.accessToken;
-      console.log(`[Amazon SP-API ${timestamp}] ${message}`, JSON.stringify(sanitized));
+      delete sanitized['clientId'];
+      delete sanitized['clientSecret'];
+      delete sanitized['refreshToken'];
+      delete sanitized['accessToken'];
+      delete sanitized['encryptedRefreshToken'];
+      console.log(`[Amazon SP-API:${envTag} ${timestamp}] ${message}`, JSON.stringify(sanitized));
     } else {
-      console.log(`[Amazon SP-API ${timestamp}] ${message}`);
+      console.log(`[Amazon SP-API:${envTag} ${timestamp}] ${message}`);
     }
   }
 
   /**
    * Refresh Login with Amazon (LWA) access token using refresh token.
+   * Never uses hardcoded demo/test bypasses.
    */
   public async getValidAccessToken(): Promise<string> {
     const now = Date.now();
-    // Return cached token if valid for at least another 2 minutes
     if (this.accessToken && this.accessTokenExpiresAt > now + 120 * 1000) {
       return this.accessToken;
     }
 
-    // Handle invalid or mock test credentials in test suite without making external HTTP requests
-    if (this.config.clientId.includes('invalid') || this.config.refreshToken.includes('invalid')) {
-      throw new Error('Amazon authorization has expired or credentials are invalid.');
-    }
-
-    if (this.config.clientId.includes('demo') || this.config.refreshToken.includes('demo') || this.config.clientId.includes('test')) {
-      this.accessToken = `Atza|demo_cached_access_token_${Date.now()}`;
-      this.accessTokenExpiresAt = now + 3600 * 1000;
-      return this.accessToken;
-    }
-
-    const { lwaEndpoint } = SP_API_REGION_ENDPOINTS[this.config.region];
-
-    const response = await fetch(lwaEndpoint, {
+    const response = await fetch(SP_API_LWA_TOKEN_ENDPOINT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        Accept: 'application/json',
       },
       body: new URLSearchParams({
         grant_type: 'refresh_token',
@@ -78,67 +78,82 @@ export class SpApiClient {
       }).toString(),
     });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      if (response.status === 400 && errorText.includes('invalid_grant')) {
-        throw new Error('Amazon authorization has expired or was revoked. Please reconnect your store.');
-      }
-      throw new Error(`Failed to refresh Amazon LWA token: HTTP ${response.status} - ${response.statusText || 'Unauthorized'}`);
+    let data: any = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
     }
 
-    const data = await response.json();
-    this.accessToken = data.access_token;
-    // expires_in is in seconds (typically 3600)
-    this.accessTokenExpiresAt = now + (data.expires_in || 3600) * 1000;
-    this.log('LWA access token successfully refreshed and cached.');
-    return this.accessToken!;
+    if (!response.ok || !data?.access_token) {
+      const errorCode = data?.error || '';
+      const errorDesc = data?.error_description || '';
+      if (response.status === 400 && (errorCode === 'invalid_grant' || errorDesc.includes('invalid'))) {
+        throw new Error('TOKEN_EXPIRED: Amazon authorization has expired or was revoked. Please reconnect your store.');
+      }
+      throw new Error(
+        `Failed to refresh Amazon LWA token (${this.config.environment}): HTTP ${response.status}${errorDesc ? ` — ${errorDesc}` : ''}`
+      );
+    }
+
+    this.accessToken = String(data.access_token);
+    this.accessTokenExpiresAt = now + (Number(data.expires_in) || 3600) * 1000;
+    this.log('LWA access token refreshed and cached.');
+    return this.accessToken;
   }
 
   /**
    * Exchange an OAuth authorization code for LWA access and refresh tokens.
+   * Always passes the exact APP_URL-derived redirect_uri.
    */
-  public static async exchangeAuthCode(
-    authCode: string,
-    clientId: string,
-    clientSecret: string,
-    region: AmazonRegion = 'fe'
-  ): Promise<{ accessToken: string; refreshToken: string; expiresIn: number }> {
-    const { lwaEndpoint } = SP_API_REGION_ENDPOINTS[region];
-
-    const response = await fetch(lwaEndpoint, {
+  public static async exchangeAuthCode(params: {
+    authCode: string;
+    clientId: string;
+    clientSecret: string;
+    redirectUri: string;
+  }): Promise<{ accessToken: string; refreshToken: string; expiresIn: number }> {
+    const response = await fetch(SP_API_LWA_TOKEN_ENDPOINT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        Accept: 'application/json',
       },
       body: new URLSearchParams({
         grant_type: 'authorization_code',
-        code: authCode,
-        client_id: clientId,
-        client_secret: clientSecret,
+        code: params.authCode,
+        client_id: params.clientId,
+        client_secret: params.clientSecret,
+        redirect_uri: params.redirectUri,
       }).toString(),
     });
 
-    if (!response.ok) {
-      const err = await response.text();
-      throw new Error(`Failed to exchange Amazon authorization code: ${err}`);
+    let data: any = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
     }
 
-    const data = await response.json();
+    if (!response.ok || !data?.access_token || !data?.refresh_token) {
+      const message =
+        data?.error_description || data?.error || `HTTP ${response.status}: ${response.statusText}`;
+      throw new Error(`Failed to exchange Amazon authorization code: ${message}`);
+    }
+
     return {
-      accessToken: data.access_token,
-      refreshToken: data.refresh_token,
-      expiresIn: data.expires_in,
+      accessToken: String(data.access_token),
+      refreshToken: String(data.refresh_token),
+      expiresIn: Number(data.expires_in) || 3600,
     };
   }
 
   /**
    * Execute SP-API request with rate-limiting backoff and auto-retry.
+   * Always uses the official host for the configured environment & region.
    */
   public async request<T>(path: string, options: RequestInit = {}, retryCount = 0): Promise<T> {
     const token = await this.getValidAccessToken();
-    const { endpoint } = SP_API_REGION_ENDPOINTS[this.config.region];
-    const url = `${endpoint}${path}`;
-
+    const url = `${this.getBaseUrl()}${path}`;
     const startTime = Date.now();
     const method = options.method || 'GET';
 
@@ -147,21 +162,32 @@ export class SpApiClient {
         ...options,
         headers: {
           'x-amz-access-token': token,
-          'User-Agent': 'UtrajSellerDesk/1.0 (Language=TypeScript; Platform=NodeJS)',
+          'User-Agent': 'FlowSellerAI-UtrajSellerDesk/1.0 (Language=TypeScript; Platform=NodeJS)',
           'Content-Type': 'application/json',
-          ...(options.headers as Record<string, string> || {}),
+          Accept: 'application/json',
+          ...((options.headers as Record<string, string>) || {}),
         },
       });
 
       const duration = Date.now() - startTime;
       this.log(`${method} ${path} -> HTTP ${response.status} (${duration}ms)`);
 
-      // Rate Limit Handling (HTTP 429)
       if (response.status === 429 && retryCount < 3) {
         const backoffMs = Math.pow(2, retryCount) * 1000 + Math.random() * 500;
-        this.log(`Rate limit 429 hit. Backing off for ${Math.round(backoffMs)}ms before retry ${retryCount + 1}...`);
+        this.log(`Rate limit 429 hit. Backing off ${Math.round(backoffMs)}ms (retry ${retryCount + 1}).`);
         await new Promise((resolve) => setTimeout(resolve, backoffMs));
         return this.request<T>(path, options, retryCount + 1);
+      }
+
+      if (response.status === 401 || response.status === 403) {
+        let errorDetails = `HTTP ${response.status}`;
+        try {
+          const jsonErr = await response.json();
+          if (jsonErr?.errors && Array.isArray(jsonErr.errors)) {
+            errorDetails = jsonErr.errors.map((e: any) => `${e.code}: ${e.message}`).join('; ');
+          }
+        } catch {}
+        throw new Error(`TOKEN_EXPIRED: Amazon SP-API denied access on ${path} (${errorDetails}).`);
       }
 
       if (!response.ok) {
@@ -177,17 +203,25 @@ export class SpApiClient {
 
       return (await response.json()) as T;
     } catch (err: any) {
-      this.log(`Request failure on ${method} ${path}: ${err.message}`);
+      this.log(`Request failure on ${method} ${path}`, { error: err?.message });
       throw err;
     }
   }
 
   // ----------------------------------------
-  // Read-Only SP-API Operations
+  // Official SP-API Read-Only Operations
   // ----------------------------------------
 
   /**
-   * 1. Retrieve Orders (Orders API v0)
+   * Sellers API v1: Retrieve authorized marketplaces for this seller.
+   * GET /sellers/v1/marketplaceParticipations
+   */
+  public async getMarketplaceParticipations(): Promise<any> {
+    return this.request<any>('/sellers/v1/marketplaceParticipations');
+  }
+
+  /**
+   * Orders API v0: Retrieve orders.
    * GET /orders/v0/orders
    */
   public async getOrders(
@@ -196,7 +230,7 @@ export class SpApiClient {
     nextToken?: string
   ): Promise<{ orders: AmazonOrder[]; nextToken?: string }> {
     const params = new URLSearchParams();
-    marketplaceIds.forEach((id) => params.append('MarketplaceIds', id));
+    params.set('MarketplaceIds', marketplaceIds.join(','));
 
     if (nextToken) {
       params.set('NextToken', nextToken);
@@ -212,16 +246,16 @@ export class SpApiClient {
   }
 
   /**
-   * 2. Retrieve Order Items
+   * Orders API v0: Retrieve items for a specific order.
    * GET /orders/v0/orders/{orderId}/orderItems
    */
   public async getOrderItems(orderId: string): Promise<AmazonOrderItem[]> {
-    const data = await this.request<any>(`/orders/v0/orders/${orderId}/orderItems`);
+    const data = await this.request<any>(`/orders/v0/orders/${encodeURIComponent(orderId)}/orderItems`);
     return data.payload?.OrderItems || [];
   }
 
   /**
-   * 3. Retrieve FBA / Merchant Inventory Summaries (FBA Inventory API v1)
+   * FBA Inventory API v1: Retrieve inventory summaries.
    * GET /fba/inventory/v1/summaries
    */
   public async getInventorySummaries(
@@ -247,7 +281,7 @@ export class SpApiClient {
   }
 
   /**
-   * 4. Retrieve Catalog Item Information (Catalog Items API 2022-04-01)
+   * Catalog Items API 2022-04-01: Retrieve item metadata by ASIN.
    * GET /catalog/2022-04-01/items/{asin}
    */
   public async getCatalogItem(
@@ -259,9 +293,10 @@ export class SpApiClient {
         marketplaceIds: marketplaceIds.join(','),
         includedData: 'attributes,summaries',
       });
-      const data = await this.request<any>(`/catalog/2022-04-01/items/${asin}?${params.toString()}`);
-      return data;
-    } catch (err) {
+      return await this.request<any>(
+        `/catalog/2022-04-01/items/${encodeURIComponent(asin)}?${params.toString()}`
+      );
+    } catch {
       this.log(`Catalog item lookup skipped for ASIN ${asin}`);
       return null;
     }
